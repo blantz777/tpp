@@ -901,7 +901,11 @@ char revstr[40];
 	else
 		revstr[0] = 0;
 	for (p = connections; p; p = p->next) {
+#ifdef TESTING
 		if (p->type == CT_USER && !p->via && (p->operator || p->channelop)) {
+#else
+		if (p->type == CT_USER && !p->via && p->operator) {
+#endif
 			sprintf(buffer, "*** (%s) Server %sing the network: %s %s\n", ts2(currtime), (state) ? "join" : "leav", host, revstr);
 			appendstring(p, buffer);
 			appendprompt(p, 0);
