@@ -1,0 +1,33 @@
+.\host.obj: \
+    host.c \
+    conversd.h \
+    user.h \
+    host.h \
+    makefile
+
+.\convert.obj: \
+    convert.c \
+    convert.h \
+    makefile
+
+.\conversd.obj: \
+    conversd.c \
+    globals.h \
+    conversd.h \
+    user.h \
+    host.h \
+    convert.h \
+    makefile
+
+.\ba_stub.obj: \
+    ba_stub.c \
+    makefile
+
+.\user.obj: \
+    user.c \
+    globals.h \
+    conversd.h \
+    user.h \
+    host.h \
+    convert.h \
+    makefile

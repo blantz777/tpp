@@ -1,0 +1,331 @@
+#
+# Makefile for conversd, convers and their Variants
+# Author: Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
+# Modified for Tampa PingPong by Brian A. Lantz <brian@lantz.com>
+# $Revision: 1.3 $$Date: 1995/05/11 22:37:18 $
+#
+
+DATA_DIR= /var/local/spool/convers
+CONF_DIR= /usr/local/etc
+BIN_DIR= /usr/local/sbin
+UBIN_DIR= /usr/local/bin
+MAN_DIR= /usr/local/man
+TCPLIB_DIR= /tcp/lib
+BA= libutil.a
+CC= gcc
+CDEF0= -Wall -O2 -I$(TCPLIB_DIR) # -g3 -pedantic
+CDEF1= -DREADLINE -I.
+CDEF2= -DPOSIX
+CDEF3= -DLOGGING
+CDEF4= -DPCSP
+LDEF0= -L/usr/local/lib
+LDEF1= -s
+LIBWRAP= -lwrap
+LIBSPEAK= -lspeak
+RL= readline/libreadline.a
+PSEXT= ax
+#CDEF5= -DVERBOSEHELP       # very long help texts
+#CDEF6= -DCHECKFILES        # kill conversd on newer version or config
+#CDEF7= -DSETLOGNAMES       # allow users to set callsign with -l option
+CDEF8= -DWANT_LOG          # keep track of all logins/logouts for /last command
+#CDEF9= -DNO_SHELL          # uncomment this if you don't want !-commands
+CDEF10= 
+UPDATE_DIR= /home/ftp/mirror/base/convers
+OWNER=bin.bin
+
+# Hostname for convers-client connects (make sure it is in your /etc/hosts !!!)
+HN = localhost
+
+# Posix compatible select ? (Linux has it)
+CFLAGS = $(CDEF0) $(CDEF1) $(CDEF2) $(CDEF3) $(CDEF4) $(CDEF5) $(CDEF6) $(CDEF7) $(CDEF8) $(CDEF9) $(CDEF10)
+
+#LDFLAGS= -ggdb -static
+LDFLAGS= $(LDEF0) $(LDEF1)
+
+CFILES=ba_stub.c convers.c conversd.c convert.c getdefs.c host.c mailgate.c online.c tnos.c user.c
+HFILES=conversd.h user.h host.h convert.h pp_os2.h tnos.h
+MFILES=man/ax25.1 man/convers.1 man/conversd.8 man/cstat.1 man/online.1
+RFILES=CHANGES CREDITS Configure SPECS INSTALL README README.302 README.OS2 README.TPP Makefile.in convers.lsm
+OS2FILES=makefile.os2 makefile.dep
+SUBDIRS=malloc readline glob
+
+all: Makefile .depend ax25 convers conversd online
+
+ax25: ax25.o $(TCPLIB_DIR)/$(BA) $(RL)
+	$(CC) $(LDFLAGS) ax25.o $(LIBSPEAK) $(TCPLIB_DIR)/$(BA) $(RL) -ltermcap -o ax25
+
+convers: convers.o $(TCPLIB_DIR)/$(BA) $(RL)
+	$(CC) $(LDFLAGS) convers.o $(LIBSPEAK) $(RL) $(TCPLIB_DIR)/$(BA) -ltermcap -o convers
+
+mailgate: mailgate.o $(TCPLIB_DIR)/$(BA)
+	$(CC) $(LDFLAGS) mailgate.o $(TCPLIB_DIR)/$(BA) -o mailgate
+
+conversd: conversd.o user.o host.o convert.o $(TCPLIB_DIR)/$(BA)
+	$(CC) $(LDFLAGS) conversd.o user.o host.o convert.o $(TCPLIB_DIR)/$(BA) $(LIBWRAP) -o conversd
+
+convers.o: convers.c
+	$(CC) $(CFLAGS) -DCONVERSHOST=\"$(HN)\" -I. convers.c -c -o convers.o
+
+mailgate.o: mailgate.c
+	$(CC) $(CFLAGS) -I. mailgate.c -c -o mailgate.o
+
+ax25.o: convers.c
+	$(CC) $(CFLAGS) -DAX25 -I. convers.c -c -o ax25.o
+
+user.o: user.c conversd.h
+	$(CC) $(CFLAGS) -DCONF_DIR=\"$(CONF_DIR)\" -DDATA_DIR=\"$(DATA_DIR)\" user.c -c -o user.o
+
+host.o: host.c conversd.h
+	$(CC) $(CFLAGS) host.c -c -o host.o
+
+ba_stub.o: ba_stub.c
+	$(CC) $(CFLAGS) ba_stub.c -c -o ba_stub.o
+
+conversd.o: conversd.c $(HFILES)
+	$(CC) $(CFLAGS) -DCONF_DIR=\"$(CONF_DIR)\" -DDATA_DIR=\"$(DATA_DIR)\" $(CDEF8) \
+	 -DBIN_DIR=\"$(BIN_DIR)\" conversd.c -c -o conversd.o
+
+online: online.c $(TCPLIB_DIR)/$(BA) $(HFILES)
+	$(CC) $(CFLAGS) -DCONVERSHOST=\"$(HN)\" online.c -o online $(LDFLAGS) $(TCPLIB_DIR)/$(BA)
+
+convers.lzh: $(RFILES) $(CFILES) $(HFILES) $(MFILES) $(OS2FILES)
+	lha a convers.lzh $(RFILES) $(CFILES) $(HFILES) $(SUBDIRS) $(MFILES) $(OS2FILES)
+
+convers.tar.gz: $(RFILES) $(CFILES) $(HFILES) $(MFILES) $(OS2FILES)
+	rm -f convers.tar.gz
+	tar cf convers.tar $(RFILES) $(CFILES) $(HFILES) $(SUBDIRS) $(MFILES) $(OS2FILES)
+	gzip -f convers.tar
+
+convers.uue.1: convers.tar.gz
+	rm -f convers.uue.?
+	uuencode -l150 convers.tar.gz convers.uue.\*
+
+convers.p01: convers.lzh
+	rm -f convers.p0?
+	7plus convers.lzh
+
+readline/libreadline.a:
+	(cd readline; make libreadline.a)
+
+Makefile: Makefile.in Configure
+	./Configure
+	make clean
+	make .depend
+	@echo "The following error is NORMAL, please redo your \"make\""
+	@echo " "
+	@exit 1
+
+7pl: convers.p01
+
+uue: convers.uue.1
+
+tar: convers.tar.gz
+
+lha: convers.lzh
+
+lzh: lha
+
+clean:
+	rm -f *.o conversd convers online getdefs ax25
+
+clobber: clean
+	rm -f core convers.tar.gz convers.uue* convers.lzh convers.p0?
+	rm -f .depend *.orig *~ *\# Makefile
+	(for i in $(SUBDIRS); do cd $$i; make clean; cd ..; done)
+
+install: $(UBIN_DIR)/convers $(BIN_DIR)/conversd $(UBIN_DIR)/online \
+	 $(MAN_DIR)/man1/ax25.1 $(MAN_DIR)/man1/convers.1 \
+	 $(MAN_DIR)/man8/conversd.8 $(MAN_DIR)/man1/cstat.1 \
+	 $(MAN_DIR)/man1/online.1
+
+restart: install
+	kill `ps $(PSEXT) | grep conversd | grep -v grep | cut -b 1-5`
+
+test: conversd
+	rm -f $(BIN_DIR)/lconversd
+	cp conversd $(BIN_DIR)/lconversd
+	kill `ps $(PSEXT) | grep lconversd | grep -v grep | cut -b 1-5`
+
+update: $(UPDATE_DIR)/Makefile.in $(UPDATE_DIR)/README \
+	$(UPDATE_DIR)/INSTALL $(UPDATE_DIR)/getdefs.c \
+	$(UPDATE_DIR)/CHANGES $(UPDATE_DIR)/CREDITS \
+	$(UPDATE_DIR)/Configure $(UPDATE_DIR)/SPECS \
+	$(UPDATE_DIR)/README.OS2 $(UPDATE_DIR)/ba_stub.c \
+	$(UPDATE_DIR)/conversd.c $(UPDATE_DIR)/conversd.h \
+	$(UPDATE_DIR)/man/convers.1 $(UPDATE_DIR)/man/conversd.8 \
+	$(UPDATE_DIR)/convert.c $(UPDATE_DIR)/convert.h \
+	$(UPDATE_DIR)/makefile.os2 $(UPDATE_DIR)/makefile.dep \
+	$(UPDATE_DIR)/mailgate.c $(UPDATE_DIR)/man/ax25.1 \
+	$(UPDATE_DIR)/user.c $(UPDATE_DIR)/user.h \
+	$(UPDATE_DIR)/host.c $(UPDATE_DIR)/host.h \
+	$(UPDATE_DIR)/convers.c $(UPDATE_DIR)/online.c \
+	$(UPDATE_DIR)/man/cstat.1 $(UPDATE_DIR)/man/online.1 \
+	$(UPDATE_DIR)/pp_os2.h $(UPDATE_DIR)/convers.lsm
+
+.depend: Makefile
+	$(CC) $(CFLAGS) -M $(CFILES) >.depend
+
+depend:
+	$(CC) $(CFLAGS) -M $(CFILES) >.depend
+	@echo "The following error is _normal_ please redo your \"make\""
+	@echo " "
+	@exit 1
+
+ci:
+	ci -l -f $(RFILES) $(CFILES) $(HFILES)
+
+$(UPDATE_DIR)/Makefile.in: Makefile.in
+	cp Makefile.in $(UPDATE_DIR)/Makefile.in
+
+$(UPDATE_DIR)/INSTALL: INSTALL
+	cp INSTALL $(UPDATE_DIR)/INSTALL
+
+$(UPDATE_DIR)/getdefs.c: getdefs.c
+	cp getdefs.c $(UPDATE_DIR)/getdefs.c
+
+$(UPDATE_DIR)/README.OS2: README.OS2
+	cp README.OS2 $(UPDATE_DIR)/README.OS2
+
+$(UPDATE_DIR)/README: README
+	cp README $(UPDATE_DIR)/README
+
+$(UPDATE_DIR)/CHANGES: CHANGES
+	cp CHANGES $(UPDATE_DIR)/CHANGES
+
+$(UPDATE_DIR)/CREDITS: CREDITS
+	cp CREDITS $(UPDATE_DIR)/CREDITS
+
+$(UPDATE_DIR)/Configure: Configure
+	cp Configure $(UPDATE_DIR)/Configure
+
+$(UPDATE_DIR)/convers.lsm: convers.lsm
+	cp convers.lsm $(UPDATE_DIR)/convers.lsm
+
+$(UPDATE_DIR)/SPECS: SPECS
+	cp SPECS $(UPDATE_DIR)/SPECS
+
+$(UPDATE_DIR)/conversd.c: conversd.c
+	cp conversd.c $(UPDATE_DIR)/conversd.c
+
+$(UPDATE_DIR)/conversd.h: conversd.h
+	cp conversd.h $(UPDATE_DIR)/conversd.h
+
+$(UPDATE_DIR)/user.c: user.c
+	cp user.c $(UPDATE_DIR)/user.c
+
+$(UPDATE_DIR)/user.h: user.h
+	cp user.h $(UPDATE_DIR)/user.h
+
+$(UPDATE_DIR)/host.c: host.c
+	cp host.c $(UPDATE_DIR)/host.c
+
+$(UPDATE_DIR)/host.h: host.h
+	cp host.h $(UPDATE_DIR)/host.h
+
+$(UPDATE_DIR)/convert.c: convert.c
+	cp convert.c $(UPDATE_DIR)/convert.c
+
+$(UPDATE_DIR)/convert.h: convert.h
+	cp convert.h $(UPDATE_DIR)/convert.h
+
+$(UPDATE_DIR)/convers.c: convers.c
+	cp convers.c $(UPDATE_DIR)/convers.c
+
+$(UPDATE_DIR)/online.c: online.c
+	cp online.c $(UPDATE_DIR)/online.c
+
+$(UPDATE_DIR)/ba_stub.c: ba_stub.c
+	cp ba_stub.c $(UPDATE_DIR)/ba_stub.c
+
+$(UPDATE_DIR)/makefile.os2: makefile.os2
+	cp makefile.os2 $(UPDATE_DIR)/makefile.os2
+
+$(UPDATE_DIR)/makefile.dep: makefile.dep
+	cp makefile.dep $(UPDATE_DIR)/makefile.dep
+
+$(UPDATE_DIR)/mailgate.c: mailgate.c
+	cp mailgate.c $(UPDATE_DIR)/mailgate.c
+
+$(UPDATE_DIR)/man/conversd.8: man/conversd.8
+	cp man/conversd.8 $(UPDATE_DIR)/man/conversd.8
+
+$(UPDATE_DIR)/man/convers.1: man/convers.1
+	cp man/convers.1 $(UPDATE_DIR)/man/convers.1
+
+$(UPDATE_DIR)/man/ax25.1: man/ax25.1
+	cp man/ax25.1 $(UPDATE_DIR)/man/ax25.1
+
+$(UPDATE_DIR)/man/cstat.1: man/cstat.1
+	cp man/cstat.1 $(UPDATE_DIR)/man/cstat.1
+
+$(UPDATE_DIR)/man/online.1: man/online.1
+	cp man/online.1 $(UPDATE_DIR)/man/online.1
+
+$(UPDATE_DIR)/pp_os2.h: pp_os2.h
+	cp pp_os2.h $(UPDATE_DIR)/pp_os2.h
+
+$(TCPLIB_DIR)/libutil.a: $(TCPLIB_DIR)/buildsaddr.c
+	@(cd $(TCPLIB_DIR); make all || exit 1)
+
+$(TCPLIB_DIR)/buildsaddr.o: $(TCPLIB_DIR)/buildsaddr.c
+	@(echo "Guy, the buildsaddr.o should be always compiled !")
+	@(cd $(TCPLIB_DIR); make buildsaddr.o || exit 1)
+
+$(UBIN_DIR)/convers: convers ax25
+	touch $(UBIN_DIR)/convers
+	touch $(UBIN_DIR)/ax25
+	mv -f $(UBIN_DIR)/convers $(UBIN_DIR)/Oconvers
+	mv -f $(UBIN_DIR)/ax25 $(UBIN_DIR)/Oax25
+	cp convers $(UBIN_DIR)/convers
+	cp ax25 $(UBIN_DIR)/ax25
+	ln -f $(UBIN_DIR)/convers $(UBIN_DIR)/kaconvers
+	ln -f $(UBIN_DIR)/convers $(UBIN_DIR)/lconvers
+	ln -f $(UBIN_DIR)/convers $(UBIN_DIR)/suconvers
+	ln -f $(UBIN_DIR)/convers $(UBIN_DIR)/wconvers
+	chown $(OWNER) $(UBIN_DIR)/convers $(UBIN_DIR)/ax25
+
+$(BIN_DIR)/conversd: conversd
+	touch $(BIN_DIR)/conversd
+	mv -f $(BIN_DIR)/conversd $(BIN_DIR)/Oconversd
+	cp conversd $(BIN_DIR)/conversd
+	ln -f $(BIN_DIR)/conversd $(BIN_DIR)/kaconversd
+	ln -f $(BIN_DIR)/conversd $(BIN_DIR)/lconversd
+	ln -f $(BIN_DIR)/conversd $(BIN_DIR)/suconversd
+	ln -f $(BIN_DIR)/conversd $(BIN_DIR)/wconversd
+	chown $(OWNER) $(BIN_DIR)/conversd
+
+$(UBIN_DIR)/online: online
+	touch $(UBIN_DIR)/online
+	mv -f $(UBIN_DIR)/online $(UBIN_DIR)/Oonline
+	cp online $(UBIN_DIR)/online
+	ln -f $(UBIN_DIR)/online $(UBIN_DIR)/cstat
+	chown $(OWNER) $(UBIN_DIR)/online
+
+$(MAN_DIR)/man1/convers.1: man/convers.1
+	cp man/convers.1 $(MAN_DIR)/man1/convers.1
+	chmod 0644 $(MAN_DIR)/man1/convers.1
+	chown man.man $(MAN_DIR)/man1/convers.1 || chown $(OWNER) $(MAN_DIR)/man1/convers.1
+
+$(MAN_DIR)/man8/conversd.8: man/conversd.8
+	cp man/conversd.8 $(MAN_DIR)/man8/conversd.8
+	chmod 0644 $(MAN_DIR)/man8/conversd.8
+	chown man.man $(MAN_DIR)/man8/conversd.8 || chown $(OWNER) $(MAN_DIR)/man8/conversd.8
+
+$(MAN_DIR)/man1/ax25.1: man/ax25.1
+	cp man/ax25.1 $(MAN_DIR)/man1/ax25.1
+	chmod 0644 $(MAN_DIR)/man1/ax25.1
+	chown man.man $(MAN_DIR)/man1/ax25.1 || chown $(OWNER) $(MAN_DIR)/man1/ax25.1
+
+$(MAN_DIR)/man1/cstat.1: man/cstat.1
+	cp man/cstat.1 $(MAN_DIR)/man1/cstat.1
+	chmod 0644 $(MAN_DIR)/man1/cstat.1
+	chown man.man $(MAN_DIR)/man1/cstat.1 || chown $(OWNER) $(MAN_DIR)/man1/cstat.1
+
+$(MAN_DIR)/man1/online.1: man/online.1
+	cp man/online.1 $(MAN_DIR)/man1/online.1
+	chmod 0644 $(MAN_DIR)/man1/online.1
+	chown man.man $(MAN_DIR)/man1/online.1 || chown $(OWNER) $(MAN_DIR)/man1/online.1
+
+ifeq (.depend,$(wildcard .depend))
+include .depend
+endif
