@@ -30,6 +30,7 @@
 #include <pwd.h>
 
 #ifndef savestring
+char *xmalloc (int bytes);
 #define savestring(x) (char *)strcpy (xmalloc (1 + strlen (x)), (x))
 #endif
 

@@ -107,7 +107,8 @@ funmap.o:	funmap.c readline.h
 keymaps.o:	keymaps.c emacs_keymap.c vi_keymap.c keymaps.h chardefs.h
 
 documentation: force
-	(cd doc; make)
+#	(cd doc; make)
+
 force:
 
 readline.tar:	$(THINGS_TO_TAR)
@@ -130,7 +131,7 @@ includes:
 	$(CP) readline.h keymaps.h chardefs.h $(INCDIR)/readline/
 clean:
 	rm -f $(OBJECTS) *.a
-	(cd doc; make clean)
+#	(cd doc; make clean)
 
 $(DESTDIR)/libreadline.a: libreadline.a
 	-mv $(DESTDIR)/libreadline.a $(DESTDIR)/libreadline.old

@@ -600,22 +600,22 @@ rl_signal_handler (sig)
 
 rl_set_signals ()
 {
-  old_int = (SigHandler *)signal (SIGINT, rl_signal_handler);
+  old_int = (SigHandler *)signal (SIGINT, (void (*)(int))rl_signal_handler);
   if (old_int == (SigHandler *)SIG_IGN)
     signal (SIGINT, SIG_IGN);
 
-  old_alrm = (SigHandler *)signal (SIGALRM, rl_signal_handler);
+  old_alrm = (SigHandler *)signal (SIGALRM, (void (*)(int))rl_signal_handler);
   if (old_alrm == (SigHandler *)SIG_IGN)
     signal (SIGALRM, SIG_IGN);
 
 #if defined (SIGTSTP)
-  old_tstp = (SigHandler *)signal (SIGTSTP, rl_signal_handler);
+  old_tstp = (SigHandler *)signal (SIGTSTP, (void (*)(int))rl_signal_handler);
   if (old_tstp == (SigHandler *)SIG_IGN)
     signal (SIGTSTP, SIG_IGN);
 #endif
 #if defined (SIGTTOU)
-  old_ttou = (SigHandler *)signal (SIGTTOU, rl_signal_handler);
-  old_ttin = (SigHandler *)signal (SIGTTIN, rl_signal_handler);
+  old_ttou = (SigHandler *)signal (SIGTTOU, (void (*)(int))rl_signal_handler);
+  old_ttin = (SigHandler *)signal (SIGTTIN, (void (*)(int))rl_signal_handler);
 
   if (old_tstp == (SigHandler *)SIG_IGN)
     {
@@ -625,26 +625,26 @@ rl_set_signals ()
 #endif
 
 #if defined (SIGWINCH)
-  old_sigwinch = (SigHandler *)signal (SIGWINCH, rl_handle_sigwinch);
+  old_sigwinch = (SigHandler *)signal (SIGWINCH, (void (*)(int))rl_handle_sigwinch);
 #endif
 }
 
 rl_clear_signals ()
 {
-  signal (SIGINT, old_int);
-  signal (SIGALRM, old_alrm);
+  signal (SIGINT, (void (*)(int))old_int);
+  signal (SIGALRM, (void (*)(int))old_alrm);
 
 #if defined (SIGTSTP)
-  signal (SIGTSTP, old_tstp);
+  signal (SIGTSTP, (void (*)(int))old_tstp);
 #endif
 
 #if defined (SIGTTOU)
-  signal (SIGTTOU, old_ttou);
-  signal (SIGTTIN, old_ttin);
+  signal (SIGTTOU, (void (*)(int))old_ttou);
+  signal (SIGTTIN, (void (*)(int))old_ttin);
 #endif
 
 #if defined (SIGWINCH)
-      signal (SIGWINCH, old_sigwinch);
+      signal (SIGWINCH, (void (*)(int))old_sigwinch);
 #endif
 }
 #endif  /* HANDLE_SIGNALS */

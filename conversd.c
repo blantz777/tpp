@@ -2680,7 +2680,7 @@ char **argv;
 #if defined(__OS2__)
           psock_errno("recv:");
 #endif
-	  logit ("link failure with %s", cp->name);
+	  logit (LEV_LINKS, "link failure with %s", cp->name);
 	  bye_command2(cp, "link failure");
 	} else {
 	  cp->received += size;
@@ -2725,7 +2725,7 @@ char **argv;
 #if defined(__OS2__)
           psock_errno("send:");
 #endif
-	  logit ("link failure with %s", cp->name);
+	  logit (LEV_LINKS, "link failure with %s", cp->name);
 	  bye_command2(cp, "link failure");
 	} else {
 	  cp->xmitted += size;
