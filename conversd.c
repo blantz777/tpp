@@ -2535,6 +2535,13 @@ char **argv;
 #if defined (__OS2__)
   sock_init();
 #else
+  if (argc > 1 && !strcmp(argv[1], "-f"))     {
+      sp = argv[0];
+      argv[0] = argv[1];
+      argv[1] = sp;
+      argc--;
+      argv++;
+  } else
   switch (fork())	{
 	case 0:		/* child remains running */
 			break;
