@@ -1,0 +1,462 @@
+<!-- TACSSpec1.00 file, SGML version -- >
+
+<!doctype tnosdoc system>
+
+<article>
+
+<title>TACS DRAFT Protocol Specification 
+<author>Brian A. Lantz/KO4KS, <tt>brian@lantz.com, ko4ks@ko4ks.ampr.org</tt>
+<date>v0.01, 04 May 1997
+
+<abstract>
+This is the <bf><em>DRAFT</em></bf> Protocol Specification for the
+Tampa Advanced Converse Server. This Specification is updated as the
+work on TACS progresses, so it is a dynamically changing document at this time.
+</abstract>
+
+<toc>
+
+<!-- ********************************************************************** -->
+
+<sect> Overview<p>
+There have been several predecessors to TACS, most recently the Tampa
+PingPong Server (TPP), also by the author of TACS. TPP attempted to extend
+the PingPong (PP) Server's Protocol in order to overcome it's deficiencies
+and still remain compatible. Once a separate protocol was determined to be
+required, the TPP project was renamed to TACS, to prevent confusion.
+<p>
+
+<sect1> Why two protocols?<p>
+The PP server's protocol was an excellent protocol for a couple of
+hosts to be connected, especially if the machines occasionally came down.
+Once the Internet backbone of servers developed and the normal server stayed
+up for months at a time rather than hours/days, many deficiencies were
+discovered.
+<p>
+One of these problems was accidental server loops. This where one or more
+hosts have multiple links into the same network, and where some/all of their
+commands get into perpetual loops, bouncing commands back and forth in the
+network. There is no way in the PP Protocol to discover this or to correct it.
+<p>
+Another problem with the PP Protocol was that once a destination was 'heard'
+it was never removed, even if it's connection no longer existed.
+<p>
+There were also many cases where user input could be implemented on a server
+to be larger that the PP server could handle, and could crash the PP server.
+Since the PP Protocol never defined the acceptable lengths of any fields,
+nor checked those lengths, this caused MANY problems. One 'experimental'
+server could continually bring down every host on the network.
+<p>
+Several other assorted issues became troublesome as the network grew.
+Security issues were NOT addressed in the PP Protocol. There was no way to
+extend a network by servers adding custom commands. There was no way
+to automatically determine the makeup of a network.
+
+<sect1> TACS extends TPP<p>
+While TPP was able to address <bf/SOME/ of these issues and remain a
+simple superset of the PP Protocol, it became obvious that if the network
+was to improve and be extended, a new protcol would be needed.
+<p>
+So, TACS took the enhancements of TPP and extended them. Most of the changes
+are made by simply placing the Host of origin in each command, and by
+adding to the destination data some information telling where the site is
+linked to and whether or not the site is TACS-compatible.
+<p>
+While every attempt is being made to ensure that the TACS-mode Protocol is
+bulletproof, any TACS server accepting non-TACS server connections <bf/IS/
+vunerable to some of the same problems as PP/TPP servers, including the
+possibility of unexpected crashes. Much time has been taken in the design of
+TACS to prevent this, but the author is not stupid enough to believe that
+all problems have been identified and solved.
+
+<sect1> Determining Protocol Mode<p>
+There are (possibly) two different protocols that can be used between hosts.
+The original PingPong protocol is used if the 't' facility is NOT given in
+the HOST command.
+<p>TACS servers can be compiled without PP Protocol support,
+and even those with the PP support compiled in can be configured at runtime
+to ignore HOST commands for non-TACS HOSTS. This is a choice of the SYSOP,
+determined by their need.
+<p>
+Those servers in the central core of the Internet network will probably
+decide NOT to support connections from non-TACS servers, since these
+servers are depended on by many other servers.
+
+<sect> Command Notation Syntax<p>
+All user commands contain only printable ASCII characters. HOST-to-HOST
+commands start with "/&bsol;377&bsol;200" (for PingPong protocol commands) or
+"/&bsol;377&bsol;201" (for TACS protocol commands).
+
+PingPong HOST Protocol sequences are notated in this document as beginning
+with "/.." and TACS HOST Protocol sequences beginning with "/++".
+
+Explicit strings in Protocol sequences are notated surrounded by single quotes.
+
+<sect> HOST Command Field Sizes<p>
+All fields in HOST Commands are sent and received in ASCII, even for
+numeric values.
+The following is a list of the fields (as used in the rest of this
+specification) and their valid maximum length.
+<itemize>
+<item><bf/channel/ - 5 characters maximum<newline>
+	Valid values are 0 - 32767
+<item><bf/cmdname/ - Any number of characters
+<item><bf/connhost/ - 64 characters maximum
+<item><bf/dest/ - 64 characters maximum
+<item><bf/facilities/ - 8 characters maximum<newline>
+	Subject to change in the future, if new features are added.
+<item><bf/fromchannel/ - 5 characters maximum<newline>
+	Valid values are 0 - 32767
+<item><bf/host/ - 64 characters maximum
+<item><bf/mode/ - 1 character maximum
+<item><bf/nickname/ - 64 characters maximum
+<item><bf/options/ - 12 characters maximum
+<item><bf/parameters/ - Any number characters
+<item><bf/password/ - 64 characters maximum
+<item><bf/software/ - 8 characters maximum
+<item><bf/topicname/ - 512 characters maximum
+<item><bf/text/ - Any number of characters
+<item><bf/time/ - 10 character maximum
+<item><bf/tochannel/ - 5 characters maximum<newline>
+	Valid values are 0 - 32767
+<item><bf/touser/ - 64 characters maximum
+<item><bf/ttl/ - 12 characters maximum
+<item><bf/user/ - 64 characters maximum
+</itemize>
+
+<sect> TACS Server Commands<p>
+A TACS connection may have four states: UNKNOWN, USER, OBSERVER or HOST.
+When a connection is established, it starts in the UNKNOWN state.
+<p>
+Note that no attempt is made in this Specification to describe non-TACS
+HOST State commands. For such information, consult the documentation for
+the desired server.
+
+<sect1> Commands valid in 'UNKNOWN' State<p>
+
+<itemize>
+<item><bf> /CSTAT </bf><newline>
+	This is the same as the normal "links" command in the USER state
+	except you don't need to login in order to get the display.
+
+<item><bf> /..HOST host &lsqb;&lsqb;software&rsqb; &lsqb;facilities&rsqb;&rsqb;</bf>
+<item><bf> /++HOST host software facilities &lsqb;password&rsqb;</bf><newline>
+	This command is sent by a connecting host, in order to 'link' to
+	the connected host, and to be placed into the HOST state. It is like
+	the 'NAME' command, in that the server can have security in place
+	that could prohibit this server from linking.
+	<p>
+	The 'host' name must be given. The 'software' string
+	and 'facility' string are only optional for the PP-mode version of this
+	command. No server can be connected in TACS-mode without
+	the 'software' and 'facilities' being specified.
+	<p>
+	The 'software' string may be up to eight characters long.
+	The 'facility' string consists of single letters, indicating
+	features supported by the 'host'. Those feature attributes already
+	assigned are:<p>
+	<itemize>
+	<item>	A - "away feature" support
+	<item>	d - "destination forwarding" support
+	<item>	m - "channel modes" support
+	<item>	n - "TNOS-style nickname" support
+	<item>	p - "ping pong link measurement" support
+	<item>	t - "TACS-compatible" server - either running TACS or some
+		    other server implementing the TACS spec.
+		    If only 't' is given then 'Admnp' is also implied.
+	</itemize>
+	  Those servers who indicate TACS-compatibility should ONLY send
+	  TACS-mode HOST commands and will only be sent TACS-mode commands.
+	  Those that do not have TACS-compatiblity MAY have their connection
+	  dropped after sending this command, if the host being connected to
+	  only permits TACS servers to connect.<p>
+
+	  TACS-mode connects allow an optional 'password' field for additional
+	  security. This is not implemented at the moment.<p>
+
+          If you like to assign new attribute characters, please drop me a note
+          with a brief description of the feature. I will consider including
+          it in further release of the specification.<p>
+
+<item><bf> /NAME user &lsqb;channel&rsqb;</bf><newline>
+	This command handles a user login. If the login is successful,
+	the state will be changed to eith USER or UNKNOWN, depending on
+	the security of the server, and the settings for the user logging
+	in. If the 'user' is accepted, the sign-on message will be
+	displayed, the user's name will be set to 'user', and the 'channel'
+	specified will be entered (or the default channel if no 'channel'
+	was given).
+	<p>
+	The channel number must be in the range of 0..32767 
+	for compatibility with <bf/OLD/ Converse servers. This
+	restriction will probably change in the near future.
+
+<item><bf> /OBSERVER user &lsqb;channel&rsqb;</bf><newline>
+	This command is the same as the 'NAME' command, except that the
+	user will be treated as an 'observer'.
+
+<item><bf> /ONLINE &lt;'a'|'l'|'q'&gt;</bf<newline>
+	This is the same as the normal "who" command in the USER state
+	except you don't need to login in order to get the display.
+
+<item><bf> /RESTRICTED user &lsqb;channel&rsqb;</bf><newline>
+	This command is the same as the 'NAME' command, except that the
+	user will be treated as a 'restricted' user.
+
+<item><bf> /UPTIME </bf><newline>
+	This command displays information on how long the server has
+	been 'up'. Other information may also be displayed.
+	
+
+</itemize>
+
+<sect1> Commands valid in 'HOST' State<p>
+
+<itemize>
+<item><bf> /++ACTV </bf><newline>
+	This is a request to place this idle link as an active link. This is
+	  a point-to-point command, and is <bf/NOT/ propagated to the network.
+
+<item><bf> /++AWAY host user time &lsqb;text&rsqb; </bf><newline>
+!! changed order of host and user fields<newline>
+	This marks 'user'@'host' as being away. If 'text' is not present,
+	then he is back again. The given text should be stored in your
+	server to give a hint to the users doing a private message
+	to an person who is away. Time indicates, when the command was
+	issued.
+
+<item><bf> /++CMSG host user channel text </bf><newline>
+!! added the host field<newline>
+	This is a channel message. The 'user'@'host' wrote it to all on
+	the 'channel'. The 'text' should be delivered to all users on this
+	channel, and to all hosts who are a downstream for a user in
+	this channel.
+	<p>
+	If the 'user' is "conversd", then this a broadcast
+	message, and no formatting should be done to the message. Otherwise,
+	the server can render the 'text' in whatever manner it desires.
+
+<item><bf> /++DEST host mode connhost time &lsqb;software&rsqb; </bf><newline>
+!! added the mode and connhost fields<newline>
+	The 'host' is reachable via the host sending the command, and can
+	be reached in 'time' seconds. The 'connhost' is the server which is
+	the connection point for 'host' into the network.
+	<p>
+	The 'mode' field indicates whether the destination is TACS-compatible
+	('Y') or not ('N').
+	<p>
+	The destination 'host' is running the named 'software'.
+
+<item><bf>  /++ECMD host user cmdname &lsqb;parameters&rsqb; </bf><newline>
+!! added the host field<newline>
+	If 'user' is "conversd", then this 'host' is broadcasting that it
+	is the server of an extended command named 'cmdname'. In this
+	case, the 'parameters' is ignored.
+	<p>
+	Otherwise, this is a request from 'user'@'host' to execute the
+	command 'cmdname', with 'parameters' passed to the command. Any/All
+	hosts supporting this command can respond, assuming that each
+	one passes the command on down the line, or can act on the command
+	and finish the command. Any responses to 'user' are sent via
+	the network as 'UMSG' commands.
+
+<item><bf> /++HELP host user cmdname </bf><newline>
+!! added the host field<newline>
+	This is a request from 'user'@'host' to retrieve the help information
+	for command 'cmdname', which is an extended command (ECMD) somewhere
+	on the network on connected servers. Any/All hosts supporting this
+	command can respond, assuming that each one passes the command on
+	down the line, or can act on the command and finish the command.
+	Any responses to 'user' are sent via the network as 'UMSG' commands.
+
+<item><bf> /++IDLE </bf><newline>
+	This is a request to place this active link as an idle link. This is
+	a point-to-point command, and is NOT propagated to the network.
+
+<item><bf> /++INVI host user touser channel </bf><newline>
+!! added the host field<newline>
+	An invitation from 'user'@'host' is sent to 'touser' via the whole
+	network. If the user is found on the local system, he should be
+	informed about the invitation and an answer string should be sent
+	to 'user' using the UMSG command.
+
+<item><bf> /++LINK host user dest </bf><newline>
+!! added host field<newline>
+	This is a request from 'user'@'host' for a link listing from
+	the server 'dest'. This command does get propagated via
+	the network until it gets to host 'dest'. The response is sent
+	via the network using 'UMSG' commands.
+
+<item><bf> /++LOOP host </bf><newline>
+!! remove?
+	This indicates that a routing loop has been discovered. This
+	connection should be dropped upon receipt of this message.
+
+<item><bf> /++MODE host user channel options </bf><newline>
+!! added host and user fields<newline>
+	This indicates that 'user'@'host' has set the channel mode options
+	for channel 'channel'. An option is enabled if it is
+	preceeded with a '+', and disabled if it is preceeded with a '-'.
+	The possible options currently supported are:
+	<itemize>
+	<item>  i - invisible channel, its existence is not displayed
+	<item>  l - local channel, no text forwarding is performed
+	<item>  m - moderated channel, only channel operators may write
+	<item>  o - channel operator, name of operator immediately follows
+	<item>  p - private channel, invitation needed to join into
+	<item>  s - secret channel, no channel number is displayed
+	<item>  t - topics may be set only by channel operators.
+	</itemize>
+	None of these options have any parameters, except the 'o' option.
+	For this option, the name of the channel operator immediately follows
+	the 'o' (with optional spaces in between). If further options
+	are given on the line, then there should be a space terminating
+	the operator name.
+
+<item><bf> /++NICK host user nickname </bf><newline>
+!! new - replacing the UADD command<newline>
+	The 'user'@'host' sets his 'nickname'. While some hosts may have
+	the ability for the user to set a nickname disabled, all servers
+	should pass this command through the network.
+
+<item><bf> /++OBSV host user time fromchannel tochannel &lsqb;'@'|text&rsqb; </bf><newline>
+!! reversed order of user and host<newline>
+	This indicated that 'user'@'host' has left 'fromchannel' and has
+	joined 'tochannel' at 'time' and that 'user' is an OBSERVER ONLY.
+	The local server should place 'user' in OBSERVER state.
+	The 'text' is his personal name (like in the UDAT command).
+	A '@' in the text field indicates an empty personal note.
+	If 'tochannel' == -1 ('user' is leaving the channel) the
+	additional 'text' indicates the reason for the signoff.
+
+<item><bf> /++OPER host user channel </bf><newline>
+!! reversed order of channel and user<newline>
+	This indicated that 'user'@'host' has either become the
+	channel-operator or a system operator (if 'channel' == -1).
+	The status of 'user' should be retained locally, if needed.
+
+<item><bf> /++PING </bf><newline>
+	This is used to do a 'PingPong' to determine the roundtrip time
+	between two servers. These values help determine the roundtrip
+	times for all destinations. A pong answer is requested.
+	This is a point-to-point command, and is <bf/NOT/ propageted to the
+	network.
+
+<item><bf> /++PONG time </bf><newline>
+	This is the response to a PING command. The 'time' is the sender's
+	own measured time (i.e. ping sent to pong received).
+	Special values:
+	<itemize>
+	<item> -1: you don't do measurements.
+	<item>  0: I did not make measurements yet, but it's implemented.
+	</itemize>
+	This is a point-to-point command, and is <bf/NOT/ propageted to the
+	network.
+
+<item><bf> /++REFR </bf><newline>
+	This instructs the remote system to send a refresh of the
+	listing of destinations. This command is a point-to-point
+	command, and does <bf/NOT/ get propagated to the network.
+
+<item><bf> /++ROUT host user dest ttl </bf><newline>
+!! changed order of fields user and dest and added host<newline>
+	The 'user'@'host' queried his local server for the route to a
+	given remote host ('dest') in the network. Upon receipt of such
+	a request for your local server, the server should send back a
+	personal conversd response (using 'UMSG') to 'user', containing
+	this string:<newline>
+<bf>"*** route: &lt;myname&gt; -&gt; &lt;downstreamname&gt; -&gt; &lt;dest&gt;"</bf><newline>
+	While collecting all these messages, the user will learn the
+	individual route to his desired destination, hop by hop. A 'ttl'
+	greater than 0 indicates that this query should be forwared to the
+	next hop.
+
+<item><bf> /++SYSI host user dest|'all' </bf><newline>
+!! added host field<newline>
+	The 'user'@'host' requests system information for server 'dest' or
+	all systems on the network At the <bf/MINIMUM/, the email address
+	of the Converse sysop should be available via this command.
+
+<item><bf> /++TOPI host user time channel &lsqb;topicname&rsqb; </bf><newline>
+!! reversed order of host and user<newline>
+	The 'user'@'host' has set up a new topic (or modified an existing
+	one) at 'time' (seconds passed since Jan, 1 1970) on
+	channel 'channel'. The topic is given in the 'text'.
+	If 'text' is empty, the topic for 'channel' is removed. If your host
+	holds a newer topic, it should not be changed and this command
+	should not be forwarded.
+
+<item><bf> /++UMSG host user touser &lt;text&gt; </bf><newline>
+!! added host field<newline>
+	The 'user'@'host' sends a private message to 'touser'.
+	The contents of 'text' should not be formatted, if 'user'
+	is "conversd". Otherwise, the local server can render it in any manner
+	that is wishes.
+
+<item><bf> /++USER host user time fromchan tochan &lsqb;'@'|text&rsqb; </bf><newline>
+!! reversed order of host and user<newline>
+!! removed the UDAT command<newline>
+	This indicated that 'user'@'host' has left 'fromchannel' and has
+	joined 'tochannel' at 'time'. The 'text' is his personal name or
+	description. A '@' in the text field indicates an empty personal note.
+	If the 'tochannel' == -1 (the user is leaving the channel), the
+	additional 'text' indicates the reason for the signoff.
+</itemize>
+
+The following HOST Mode commands are REQUIRED and MUST be implemented in
+a server for it to consider itself as 'TACS-compatible':
+<itemize>
+<item> ACTV
+<item> CMSG
+<item> DEST
+<item> ECMD
+<item> HELP
+<item> IDLE
+<item> INVI
+<item> LINK
+<item> MODE
+<item> OBSV
+<item> PING
+<item> PONG
+<item> RERF
+<item> SYSI
+<item> UDAT
+<item> UMSG
+<item> USER
+</itemize>
+
+All TACS-mode HOST state commands that are NOT supported or recognized must be
+passed on unmodified to all TACS connected hosts.
+
+
+<sect1> Commands valid in 'USER' State<p>
+
+The commands recognized in the USER state do not (by themselves) get sent
+to other Hosts via the TACS Protocol, hence they are not covered in this
+Specification. Any server can make any commands available to its users
+that makes sense to the author of the server software.
+<p>
+Note, though, that many commands implemented by Converse servers are
+translated into HOST Commands, and are sent via the TACS Protocol.
+
+<sect1> Commands valid in 'OBSERVER' State<p>
+
+The OBSERVER state is a subset of the USER state, and only allows commands
+that produce NO output to others.
+<p>
+Converse server authors should take <bf/extreme/ care to ensure that <bf/NO/
+commands which can produce output to other processes can be executed by
+those in OBSERVER state. This includes changing topic names, etc.
+<p>
+Observer mode is meant as a way to allow read-only access to the Converse
+network, and to shield against possible illegal transmissions by non-Amateurs.
+
+<sect> Concluding Thoughts<p>
+
+The whole intent of the author (both with TPP and now TACS) is to extend
+the Converse Software, making is usable in the large scale global network
+that has developed.
+
+I hope that this level of information will help others who wish to
+experiment and implement their own playgrounds to easily do so.
+</article>
