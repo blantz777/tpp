@@ -4,7 +4,7 @@
  * Modifications by Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
  *
  * Modifications by Brian A. Lantz/KO4KS <brian@lantz.com>
- * $Revision: 1.3 $$Date: 1995/05/11 22:37:18 $
+ * $Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
  */
 
 extern void all_command __ARGS((struct connection *cp));
@@ -16,6 +16,7 @@ extern void channel_command __ARGS((struct connection *cp));
 extern void charset_command __ARGS((struct connection *cp));
 extern void cq_command __ARGS((struct connection *cp));
 extern void cstat_command __ARGS((struct connection *cp));
+extern void display_links_command __ARGS((struct connection *cp, char *user));
 extern void help_command __ARGS((struct connection *cp));
 extern void hosts_command __ARGS((struct connection *cp));
 extern void invite_command __ARGS((struct connection *cp));
@@ -38,6 +39,7 @@ extern void prompt_command __ARGS((struct connection *cp));
 extern void query_command __ARGS((struct connection *cp));
 extern void restart_command __ARGS((struct connection *cp));
 extern void restricted_command __ARGS((struct connection *cp));
+extern void stats_command __ARGS((struct connection *cp));
 extern void sysinfo_command __ARGS((struct connection *cp));
 extern void topic_command __ARGS((struct connection *cp));
 extern void uptime_command __ARGS((struct connection *cp));

@@ -39,7 +39,7 @@ LDFLAGS = $(DEBUG_FLAGS)
 CFLAGS = $(DEBUG_FLAGS) $(USG) -I.
 
 # A good alternative is gcc -traditional.
-CC = gcc -traditional
+CC = gcc -b i486-linuxaout -traditional
 #CC = cc
 RANLIB = /usr/bin/ranlib
 AR = ar

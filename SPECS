@@ -2,7 +2,7 @@ Specification of conversd's protocol.
 
 This file is part of the Tampa PingPong conversd-Distribution
 
-$Revision: 1.3 $$Date: 1995/05/11 22:37:18 $
+$Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
 
 This file is _very_ far away from being complete, but I think a description
 of the host command is needed for you to implement your own conversds.
@@ -33,7 +33,7 @@ State UNKNOWN knows about four commands:
 	    A - "away feature" (new style)
 	    n - "TNOS-style" nickname support
           If you like to assign new characters, please drop me a note
-          with a brieff description of the feature... I will include it
+          with a brief description of the feature... I will include it
           in further specifications.
 
  /ONLINE <a|l|q>
@@ -74,6 +74,13 @@ State HOST accepts the following commands:
           hosts supporting this command can respond, assuming that each
           one passes the command on down the line, or can act on the command
           and finish the command.
+
+ /..HELP <user> <cmdname>                                 (OPTIONAL)
+	- This is a request from 'user' to retrieve the help information
+	  for command 'cmdname', which is an extended ECMD somewhere on the
+	  system. Any/All hosts supporting this command can respond, assuming
+	  that each one passes the command on down the line, or can act on
+	  the command and finish the command.
 
  /..INVI <from> <user> <channel>                          (NECESSARY)
 	- An invitation from from is sent to user via the whole network.
@@ -125,6 +132,11 @@ State HOST accepts the following commands:
 	  individual route to his desired destination. A ttl greater
 	  than 0 indicates that this query should be forwared to the
 	  next hop.
+
+ /..SYSI <user> <host>|all                       (OPTIONAL/SUGGESTED)
+	- 'user' requests system information for 'host' or all systems.
+	  At the MINIMUM, the email address of the convers sysop
+	  should be available via this command.
 
  /..TOPI <user> <host> <time> <channel> [text]             (OPTIONAL)
 	- user@host set up a new topic at time (seconds passed since

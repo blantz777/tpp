@@ -4,8 +4,10 @@
  * Modifications by Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
  *
  * Modifications by Brian A. Lantz/KO4KS <brian@lantz.com>
- * $Revision: 1.13 $$Date: 1995/05/11 22:37:18 $
+ * $Revision: 1.14 $$Date: 1995/06/16 14:47:52 $
  */
+
+#include <time.h>
 
 #ifndef SOMAXCONN
 #define SOMAXCONN       5
@@ -92,8 +94,8 @@ struct connection {
   char ibuf[2048];              /* Input buffer */
   int icnt;                     /* Number of bytes in input buffer */
   struct mbuf *obuf;            /* Output queue */
-  int received;                 /* Number of bytes received */
-  int xmitted;                  /* Number of bytes transmitted */
+  long received;                /* Number of bytes received */
+  long xmitted;                 /* Number of bytes transmitted */
   char away[AWAYSIZE + 1];      /* Away string */
   int amprnet;			/* is it /..UDAT (1) or /..USER (0) ? */
   int oldaway;			/* is it the pre3.02 Version of away ? */
@@ -123,7 +125,7 @@ struct connection {
 
 #define NULLCONNECTION  ((struct connection *) 0)
 
-#define NR_PERMLINKS 20
+#define DEF_NR_PERMLINKS 20
 
 #define HOSTNAMESIZE (80 - 1)
 #define PCMDSIZE (256 - 1)
@@ -149,8 +151,10 @@ struct permlink {
 };
 
 #define NULLPERMLINK  ((struct permlink *) 0)
+#define NULLPERMARRAY  ((struct permlink **) 0)
 
-extern struct permlink *permarray[NR_PERMLINKS];
+
+extern struct permlink **permarray;
 
 struct destination {
   char name[HOSTNAMESIZE + 1];	/* destination name */
@@ -158,7 +162,8 @@ struct destination {
   struct permlink *link;	/* link to this destination */
   long rtt;			/* round trip time to this host */
   long last_sent_rtt;		/* last donwnstream sent rtt */
-  int downstream[NR_PERMLINKS];	/* all up/downstream times */
+  int connected;		/* is it connected now? (used by notify_destinations) */
+  int downstream[DEF_NR_PERMLINKS];	/* all up/downstream times */
   struct destination *next;	/* a one dimansional list is ok for now :-) */
 };
 
@@ -185,7 +190,6 @@ struct channel {
 struct cmdtable {
   char *name;
   void (*fnc)();
-  char *help;
   int states;
 };
 
@@ -200,6 +204,29 @@ struct extendedcmds {
 #define NULLEXTCMD ((struct extendedcmds *)0)
 extern struct extendedcmds *ecmds;
 
+
+struct stats	{
+	long	rx;
+	long	tx;
+	time_t	start;
+};
+
+#define ONE_HOUR (60*60)
+#define ONE_DAY (60*60*24)
+#define ONE_K (1024L)
+#define ONE_MEG (1024L * 1024L)
+
+
+#define LEV_ALWAYS	-1	/* always log */
+#define LEV_NOTHING	0	/* log nothing at all */
+#define LEV_WARNING	1	/* log critical events, startup, etc. */
+#define LEV_CONFIG	2	/* plus log config interpretation */
+#define LEV_LINKS	3	/* plus log significant events, link up/down, etc. */
+#define LEV_CMDS	4	/* plus log cmd changes, channel creation, mode changes, etc. */
+#define LEV_USERS	5	/* plus log user's entry/leaving/channel change - network wide */
+#define LEV_HOSTCMDS	6	/* plus log all HOST commands received */
+
+
 extern void appendstring __ARGS((struct connection *cp, const char *string));
 extern void appendc __ARGS((struct connection *cp, const int n, const int ast));
 extern void appendprompt __ARGS((struct connection *cp, const int ast));
@@ -211,6 +238,7 @@ extern char *getarg __ARGS((char *line, int all));
 extern char *getargcs __ARGS((char *line, int all));
 extern void getTXname __ARGS((struct connection *cp, char *buf));
 extern char *formatline __ARGS((char *prefix, char *text, int linelen));
+extern void notify_destinations __ARGS((struct destination *dest,const char *host, const char *rev, int state));
 extern char *ts __ARGS((long gmt));
 extern char *ts2 __ARGS((long gmt));
 extern char *ts3 __ARGS((long seconds, char *buffer));
@@ -219,6 +247,7 @@ extern struct connection *alloc_connection __ARGS((int fd, int linuxbug));
 extern void accept_connect_request __ARGS((int flisten));
 extern void clear_locks __ARGS((void));
 extern int count_user __ARGS((int channel));
+extern int count_topics __ARGS((void));
 #if defined(oldAWAY)
 extern void send_awaymsg __ARGS((char *name, char *host, int channel, long time, char *text));
 #else
@@ -239,12 +268,24 @@ extern void connect_permlinks __ARGS((void));
 extern int get_hash __ARGS((char *name));
 extern int ecmd_exists __ARGS((char *cmdname));
 extern void update_ecmds __ARGS((void));
+extern void update_stats __ARGS((time_t now));
+extern void init_stats __ARGS((void));
+extern void mysighup __ARGS((int sig));
+extern int dohelper __ARGS((char *name, const char *search));
+extern void logit __ARGS((int level, const char *fmt,...));
 
 extern struct connection *connections;
 extern struct permlink *permlinks;
 extern struct permlink *notpermlinks;
 extern struct destination *destinations;
 extern struct channel *channels;
+extern struct stats daily[];
+extern struct stats hourly[];
+extern time_t starttime;
+extern time_t nextdailystats;
+extern time_t nexthourlystats;
+extern long hoursonline;
+extern long daysonline;
 
 extern long boottime;
 extern long currtime;
@@ -255,6 +296,8 @@ extern char userfile[];
 extern char motdfile[];
 extern char restrictfile[];
 extern char accessfile[];
+extern char noaccessfile[];
+extern char helpfile[];
 extern char observerfile[];
 extern char convtype[];
 extern char myrev[];
@@ -263,3 +306,10 @@ extern int amprnet;
 extern int secretnumber;
 extern int restrictedmode;
 extern char OBSERVERID[];
+extern int NR_PERMLINKS;
+
+#if defined (__OS2__)
+#define strcasecmp stricmp
+#define strncasecmp strnicmp
+#endif
+ 

@@ -1,15 +1,15 @@
 Begin3
 Title:          tpp-conversd
-Version:        1.13
-Entered-date:   Thu, 11 May 1995
+Version:        1.14
+Entered-date:   Fri, 16 June 1995
 Description:    conversation table (server and client)
 Keywords:       convers tcp/3600 radio tpp
 Author:         brian@lantz.com (Brian A. Lantz)
 Maintained-by:  brian@lantz.com (Brian A. Lantz)
 Primary-site:   sunsite.unc.edu /pub/Linux/apps/hamradio/convers
-                ~173k tpp-convers-??????.tar.gz
+                ~330k tpp-convers-??????.tar.gz
 Original-site:  ftp.lantz.com /tpp/current
-                ~173k tpp-convers-??????.tar.gz
+                ~330k tpp-convers-??????.tar.gz
 Platforms:      AIX, BSD, HPUX, LinuX, OS/2, SunOS
 Copying-policy: free for non-commercial use; copyrighted
 End

@@ -3,29 +3,14 @@
  * convers package written by Dieter Deyke <deyke@mdddhd.fc.hp.com>
  *
  * By Brian A. Lantz/KO4KS <brian@lantz.com>
- * $Revision: 1.3 $$Date: 1995/05/11 22:37:18 $
+ * $Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
  */
-
-#ifdef LOGGING
-#include <syslog.h>
-#endif
 
 #define SMILEYFile "/smileys.txt"
 #define ConfNews "/convers.news"
 #define Quotes "/usr/lib/quotes"
 #define READ_TEXT "r"
 #define NULLFILE ((FILE *) 0)
-
-char help_cut[]="Simulates the cutting of a deck of cards and displays selected card.\n";
-char help_news[]="Prints out the current Conference Bridge 'news'.\n";
-char help_nick[]="Set the name you will be identified by.\n";
-char help_nonick[]="Set the name you will be identified by back to your user name.\n";
-char help_quote[]="Sends host's Quote-of-the-day to the current channel.\n";
-char help_real[]="List nicknames and realnames of users\n";
-char help_roll[]="Simulates the rolling of two dice amd displays selected dice.\n";
-char help_smile[]="Displays a random 'smiley' and the meaning of that smiley.\n";
-char help_summ[]="Prints a short summary of the available commands.\n";
-char help_time[]="Sends host's current time to all on the current channel.\n";
 
 static char rollstr[] = "%s'%s' has rolled a %d and a %d for a total of %d! %s";
 static char cutstr[] = "%s'%s' has cut the deck and selected the %s of %s! %s";
@@ -47,7 +32,7 @@ char *Months[12] = { "Jan","Feb","Mar","Apr","May","Jun",
 
 
 
-static long seed = 1L;
+long seed = 1L;
 #define CONV_RAND_MAX 0x7fffffff
 
 static int
@@ -62,7 +47,6 @@ conv_randomize()
 {
 	seed = (time (0) & CONV_RAND_MAX);
 }
-
 static int
 conv_random(num, base)
 int num, base;
@@ -169,10 +153,10 @@ time_command (cp)
 struct connection *cp;
 {
 time_t currtime;
-char buff[24];
+char buff[80];
 
 	currtime = time(&currtime);
-	sprintf (buff, "%s%s is %s\n", stars,tmstr, ts(currtime));
+	sprintf (buff, "%s%s at %s is %s\n", stars,tmstr, myhostname, ts(currtime));
 	rip (buff);
 	clear_locks ();
 	send_msg_to_channel(conversd,cp->channel,buff);
@@ -223,7 +207,7 @@ char file2open[200];
 		sprintf (buf, noopenstr, file2open);
 		appendstring (cp, buf);
 	}
-	appendstring (cp, trailer);	
+	appendprompt (cp, 1);	
 }
 
 void
@@ -252,8 +236,8 @@ struct extendedcmds *ecmdp;
 	sprintf(buf2, summary, stars, strchr(REV, ':')+2);
 	appendstring (cp, buf2);
 	memset(buf,' ',sizeof(buf));
-	buf[79] = '\n';
-	buf[80] = '\0';
+	buf[78] = '\n';
+	buf[79] = '\0';
 	for(i=0;cmdp->name;cmdp++,i = ((i+1) % count)){
 		if ((unsigned char)*cmdp->name == 255)
 			break;		/* skip hosts commands */
@@ -269,7 +253,7 @@ struct extendedcmds *ecmdp;
 		if(i == (count - 1)){
 			sprintf(buf2, "%s ", buf);
 			appendstring (cp, buf2);
-			memset(buf,' ',79);
+			memset(buf,' ',78);
 		}
 	}
 	if (i)
@@ -288,7 +272,7 @@ struct extendedcmds *ecmdp;
 			if(i == (count - 1)){
 				sprintf(buf2, "%s ", buf);
 				appendstring (cp, buf2);
-				memset(buf,' ',79);
+				memset(buf,' ',78);
 			}
 		}
 		if (i)
@@ -296,7 +280,7 @@ struct extendedcmds *ecmdp;
 		else
 			appendstring (cp, "\n");
 	}
-	appendstring (cp, trailer);	
+	appendprompt (cp, 1);	
 }
 
 
@@ -340,7 +324,6 @@ time_t tm;
 	}
 	send_msg_to_channel(conversd,cp->channel,trailer);
 	fclose (fp);
-	return;
 }
 
 
@@ -352,9 +335,7 @@ struct connection *cp;
 char *host;
 
 	host = getargcs(0, 0);
-#ifdef LOGGING
-	syslog (LOG_WARNING, "conversd rx: LOOP %s", host);
-#endif
+	logit (LEV_WARNING, "conversd rx: LOOP %s", host);
 	bye_command (cp);
 }
 
@@ -387,6 +368,7 @@ char buffer[2048];
 			if (p->features & FEATURE_NICK)	{
 				sprintf(buffer,uaddstr,
 					cp->name,cp->host,cp->nickname, -1, cp->pers ? cp->pers : "~~");
+				logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 				appendstring(p,buffer);
 	    		}
 		}

@@ -2,8 +2,27 @@
 # Makefile for conversd, convers and their Variants
 # Author: Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
 # Modified for Tampa PingPong by Brian A. Lantz <brian@lantz.com>
-# $Revision: 1.3 $$Date: 1995/05/11 22:37:18 $
+# $Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
 #
+
+#
+# Compiler types - uncomment ONLY one of these
+#
+# use this line for gcc 2.5.8
+CTYPE =
+# use this line for non-elf 2.6.x non-ELF
+#CTYPE = -b i486-linuxaout
+# use this line for non-elf 2.6.x ELF (NOT YET SUPPORTED)
+#CTYPE = -b i486-linux
+
+
+#
+# Linking type - uncomment ONLY one of these
+#
+# use static linking
+#LTYPE = -static
+# use dynamic linking
+LTYPE =
 
 DATA_DIR= /var/local/spool/convers
 CONF_DIR= /usr/local/etc
@@ -24,7 +43,7 @@ LIBWRAP= -lwrap
 LIBSPEAK= -lspeak
 RL= readline/libreadline.a
 PSEXT= ax
-#CDEF5= -DVERBOSEHELP       # very long help texts
+CDEF5= 
 #CDEF6= -DCHECKFILES        # kill conversd on newer version or config
 #CDEF7= -DSETLOGNAMES       # allow users to set callsign with -l option
 CDEF8= -DWANT_LOG          # keep track of all logins/logouts for /last command
@@ -45,7 +64,7 @@ LDFLAGS= $(LDEF0) $(LDEF1)
 CFILES=ba_stub.c convers.c conversd.c convert.c getdefs.c host.c mailgate.c online.c tnos.c user.c
 HFILES=conversd.h user.h host.h convert.h pp_os2.h tnos.h
 MFILES=man/ax25.1 man/convers.1 man/conversd.8 man/cstat.1 man/online.1
-RFILES=CHANGES CREDITS Configure SPECS INSTALL README README.302 README.OS2 README.TPP Makefile.in convers.lsm
+RFILES=CHANGES CREDITS Configure SPECS INSTALL README README.302 README.OS2 README.TPP README.TPP.114 Makefile.in convers.lsm convers.help
 OS2FILES=makefile.os2 makefile.dep
 SUBDIRS=malloc readline glob
 
@@ -134,12 +153,14 @@ clobber: clean
 	(for i in $(SUBDIRS); do cd $$i; make clean; cd ..; done)
 
 install: $(UBIN_DIR)/convers $(BIN_DIR)/conversd $(UBIN_DIR)/online \
+	 $(CONF_DIR)/convers.help \
 	 $(MAN_DIR)/man1/ax25.1 $(MAN_DIR)/man1/convers.1 \
 	 $(MAN_DIR)/man8/conversd.8 $(MAN_DIR)/man1/cstat.1 \
 	 $(MAN_DIR)/man1/online.1
 
 restart: install
 	kill `ps $(PSEXT) | grep conversd | grep -v grep | cut -b 1-5`
+	$(BIN_DIR)/conversd
 
 test: conversd
 	rm -f $(BIN_DIR)/lconversd
@@ -263,6 +284,9 @@ $(UPDATE_DIR)/man/online.1: man/online.1
 
 $(UPDATE_DIR)/pp_os2.h: pp_os2.h
 	cp pp_os2.h $(UPDATE_DIR)/pp_os2.h
+
+$(CONF_DIR)/convers.help: convers.help
+	cp convers.help $(CONF_DIR)/convers.help
 
 $(TCPLIB_DIR)/libutil.a: $(TCPLIB_DIR)/buildsaddr.c
 	@(cd $(TCPLIB_DIR); make all || exit 1)

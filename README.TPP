@@ -1,7 +1,5 @@
 Welcome to Tampa PingPong (TPP)!!
 
-$Revision: 1.2 $$Date: 1995/05/08 01:22:55 $
-
 This is the Tampa Ping-Pong conversd source, derived from PingPong conversd.
 
 Read the other README.* files, since TPP is a superset of this information.

@@ -4,10 +4,10 @@
  * Modifications by Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
  *
  * Modifications by Brian A. Lantz/KO4KS <brian@lantz.com> 
- * $Revision: 1.13 $$Date: 1995/05/11 22:37:18 $
+ * $Revision: 1.14 $$Date: 1995/06/16 14:47:52 $
  */
 
-#define REV "$Revision: 1.13 $"
+#define REV "$Revision: 1.14 $"
 
 #include <sys/types.h>
 
@@ -43,6 +43,7 @@
 #endif
 
 #ifdef LOGGING
+#include <stdarg.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #if defined (mips)		/* rotten OS isn't it ? */
@@ -82,7 +83,6 @@ extern int bind __ARGS((int s, struct sockaddr *name, int namelen));
 #ifdef LOGGING
 extern void closelog __ARGS((void));
 extern void openlog __ARGS((__const char *, int, int));
-extern int setlogmask __ARGS((int));
 extern void syslog __ARGS((int, __const char * __DOTS));
 #endif
 #endif
@@ -105,9 +105,12 @@ char userfile[128];
 char motdfile[128];
 char restrictfile[128];
 char accessfile[128];
+char noaccessfile[128];
+char helpfile[128];
 char observerfile[128];
 char issuefile[128];
 char listener[128];
+int NR_PERMLINKS = DEF_NR_PERMLINKS;
 int secretnumber;
 int amprnet;	/* if set to 0 it's an internet environment - should be site-specific */
 int restrictedmode = 0; /* if set to 1, then all /name commands are treated
@@ -127,11 +130,21 @@ char OBSERVERID[] = "Observer only";
 static int maxfd = -1;
 
 struct connection *connections;
-struct permlink *permarray[NR_PERMLINKS];
+struct permlink **permarray = NULLPERMARRAY;
 struct destination *destinations;
 struct channel *channels;
 
 struct extendedcmds *ecmds;
+
+struct stats daily[60];
+struct stats hourly[60];
+time_t starttime;
+time_t nextdailystats;
+time_t nexthourlystats;
+long hoursonline = 0L;
+long daysonline = 0L;
+int currentLOGlevel = LEV_LINKS;
+
 
 #include "user.h"
 #include "host.h"
@@ -146,96 +159,101 @@ extern void rip __ARGS((char *str));
 
 struct cmdtable cmdtable[] = {
                                        
-  {"/priv",        operator_command,   NULL,        CM_USER},
-  {"/quit",        bye_command,        NULL,        CM_USER | CM_OBSERVER | CM_UNKNOWN},
-  {"?",            cmdsummary_command, help_summ,   CM_USER | CM_OBSERVER},
-  {"away",         away_command,       help_away,   CM_USER},
-  {"action",       me_command,         help_me,     CM_USER},
-  {"all",          all_command,        help_all,    CM_USER},
-  {"beep",         beep_command,       help_beep,   CM_USER | CM_OBSERVER},
-  {"bell",         beep_command,       help_beep,   CM_USER | CM_OBSERVER},
-  {"bye",          bye_command,        help_quit,   CM_USER | CM_OBSERVER | CM_UNKNOWN},
-  {"channel",      channel_command,    help_join,   CM_USER | CM_OBSERVER},
-  {"charset",      charset_command,    help_char,   CM_USER | CM_OBSERVER},
-  {"cq",           cq_command,         help_cq,     CM_USER},
-  {"cstat",        cstat_command,      NULL,        CM_UNKNOWN},
-  {"cut",          cut_command,        help_cut,    CM_USER},
-  {"destinations", hosts_command,      help_dest,   CM_USER | CM_OBSERVER},
-  {"ecmdtest",     ecmdtest_command,   NULL,        CM_USER},
-  {"exit",         bye_command,        help_quit,   CM_USER | CM_OBSERVER | CM_UNKNOWN},
-  {"exclude",      imsg_command,       help_excl,   CM_USER},
-  {"help",         help_command,       help_help,   CM_USER | CM_OBSERVER},
-  {"halt",         restart_command,    help_halt,   CM_USER},
-  {"hosts",        hosts_command,      help_dest,   CM_USER | CM_OBSERVER},
-  {"invite",       invite_command,     help_invi,   CM_USER},
-  {"imsg",         imsg_command,       help_excl,   CM_USER},
-  {"iwrite",       imsg_command,       help_excl,   CM_USER},
-  {"join",         channel_command,    help_join,   CM_USER | CM_OBSERVER},
-  {"links",        links_command,      help_link,   CM_USER | CM_OBSERVER},
-  {"last",         last_command,       help_last,   CM_USER | CM_OBSERVER},
-  {"leave",        leave_command,      help_leav,   CM_USER | CM_OBSERVER},
-  {"list",         list_command,       help_list,   CM_USER | CM_OBSERVER},
-  {"msg",          msg_command,        help_msg,    CM_USER},
-  {"me",           me_command,         help_me,     CM_USER},
-  {"mode",         mode_command,       help_mode,   CM_USER},
-  {"name",         name_command,       NULL,        CM_UNKNOWN},
-  {"news",         news_command,       help_news,   CM_USER | CM_OBSERVER},
-  {"nickname",     nickname_command,   help_nick,   CM_USER},
-  {"nonickname",   nonickname_command, help_nonick, CM_USER},
-  {"notify",       notify_command,     help_noti,   CM_USER},
-  {"note",         personal_command,   help_pers,   CM_USER},
-  {"observer",     observer_command,   NULL,        CM_UNKNOWN},
-  {"operator",     operator_command,   help_oper,   CM_USER},
-  {"online",       who_command2,       NULL,        CM_UNKNOWN},
-  {"page",         invite_command,     help_invi,   CM_USER},
-  {"personal",     personal_command,   help_pers,   CM_USER},
-  {"prompt",       prompt_command,     help_prom,   CM_USER},
-  {"quit",         bye_command,        help_quit,   CM_USER | CM_OBSERVER | CM_UNKNOWN},
-  {"query",        query_command,      help_quer,   CM_USER},
-  {"quote",        quote_command,      help_quote,  CM_USER},
-  {"realname",     realname_command,   help_real,   CM_USER | CM_OBSERVER},
-  {"restart",      restart_command,    help_rest,   CM_USER},
-  {"restricted",   restricted_command, NULL,        CM_UNKNOWN},
-  {"roll",         roll_command,       help_roll,   CM_USER},
-  {"send",         msg_command,        help_msg,    CM_USER},
-  {"smiley",       smiley_command,     help_smile,  CM_USER},
-  {"sysinfo",      sysinfo_command,    help_sysi,   CM_USER | CM_OBSERVER},
-  {"sysop",        operator_command,   help_oper,   CM_USER},
-
-  {"test1",        test1_command,      NULL,        CM_USER},
-
-  {"time",         time_command,       help_time,   CM_USER},
-  {"topic",        topic_command,      help_topi,   CM_USER},
-  {"users",        who_command,        help_who,    CM_USER},
-  {"uptime",       uptime_command,     help_upti,   CM_USER | CM_OBSERVER},
-  {"verbose",      verbose_command,    help_verb,   CM_USER},
-  {"version",      version_command,    help_vers,   CM_USER | CM_OBSERVER},
-  {"who",          who_command,        help_who,    CM_USER | CM_OBSERVER},
-  {"whois",        whois_command,      help_whoi,   CM_USER | CM_OBSERVER},
-  {"width",        width_command,      help_widt,   CM_USER | CM_OBSERVER},
-  {"write",        msg_command,        help_msg,    CM_USER},
+  {"/priv",		operator_command,	CM_USER},
+  {"/quit",		bye_command,		CM_USER | CM_OBSERVER | CM_UNKNOWN},
+  {"?",			cmdsummary_command,	CM_USER | CM_OBSERVER},
+  {"away",		away_command,		CM_USER},
+  {"action",		me_command,		CM_USER},
+  {"all",		all_command,		CM_USER},
+  {"beep",		beep_command,		CM_USER | CM_OBSERVER},
+  {"bell",		beep_command,		CM_USER | CM_OBSERVER},
+  {"bye",		bye_command,		CM_USER | CM_OBSERVER | CM_UNKNOWN},
+  {"channel",		channel_command,	CM_USER | CM_OBSERVER},
+  {"charset",		charset_command,	CM_USER | CM_OBSERVER},
+  {"cq",		cq_command,		CM_USER},
+  {"cstat",		cstat_command,		CM_UNKNOWN | CM_USER | CM_OBSERVER},
+  {"cut",		cut_command,		CM_USER},
+  {"destinations",	hosts_command,		CM_USER | CM_OBSERVER},
+#ifdef SAMPLE
+  {"ecmdtest",		ecmdtest_command,	CM_USER},
+#endif
+  {"exit",		bye_command,		CM_USER | CM_OBSERVER | CM_UNKNOWN},
+  {"exclude",		imsg_command,		CM_USER},
+  {"help",		help_command,		CM_USER | CM_OBSERVER},
+  {"halt",		restart_command,	CM_USER},
+  {"hosts",		hosts_command,		CM_USER | CM_OBSERVER},
+  {"invite",		invite_command,		CM_USER},
+  {"imsg",		imsg_command,		CM_USER},
+  {"iwrite",		imsg_command,		CM_USER},
+  {"join",		channel_command,	CM_USER | CM_OBSERVER},
+  {"links",		links_command,		CM_USER | CM_OBSERVER},
+  {"last",		last_command,		CM_USER | CM_OBSERVER},
+  {"leave",		leave_command,		CM_USER | CM_OBSERVER},
+  {"list",		list_command,		CM_USER | CM_OBSERVER},
+  {"msg",		msg_command,		CM_USER},
+  {"me",		me_command,		CM_USER},
+  {"mode",		mode_command,		CM_USER},
+  {"name",		name_command,		CM_UNKNOWN},
+  {"news",		news_command,		CM_USER | CM_OBSERVER},
+  {"nickname",		nickname_command,	CM_USER},
+  {"nonickname",	nonickname_command,	CM_USER},
+  {"notify",		notify_command,		CM_USER},
+  {"note",		personal_command,	CM_USER},
+  {"observer",		observer_command,	CM_UNKNOWN},
+  {"operator",		operator_command,	CM_USER},
+  {"online",		who_command2,		CM_UNKNOWN},
+  {"page",		invite_command,		CM_USER},
+  {"personal",		personal_command,	CM_USER},
+  {"prompt",		prompt_command,		CM_USER},
+  {"quit",		bye_command,		CM_USER | CM_OBSERVER | CM_UNKNOWN},
+  {"query",		query_command,		CM_USER},
+  {"quote",		quote_command,		CM_USER},
+  {"realname",		realname_command,	CM_USER | CM_OBSERVER},
+  {"restart",		restart_command,	CM_USER},
+  {"restricted",	restricted_command,	CM_UNKNOWN},
+  {"roll",		roll_command,		CM_USER},
+  {"send",		msg_command,		CM_USER},
+  {"smiley",		smiley_command,		CM_USER},
+  {"stats",		stats_command,		CM_USER | CM_OBSERVER},
+  {"sysinfo",		sysinfo_command,	CM_USER | CM_OBSERVER},
+  {"sysop",		operator_command,	CM_USER},
+#ifdef SAMPLE
+  {"test1",		test1_command,		CM_USER},
+#endif
+  {"time",		time_command,		CM_USER},
+  {"topic",		topic_command,		CM_USER},
+  {"users",		who_command,		CM_USER},
+  {"uptime",		uptime_command,		CM_USER | CM_OBSERVER},
+  {"verbose",		verbose_command,	CM_USER},
+  {"version",		version_command,	CM_USER | CM_OBSERVER},
+  {"who",		who_command,		CM_USER | CM_OBSERVER},
+  {"whois",		whois_command,		CM_USER | CM_OBSERVER},
+  {"width",		width_command,		CM_USER | CM_OBSERVER},
+  {"write",		msg_command,		CM_USER},
   
-  {"\377\200away", h_away_command,     NULL,        CM_HOST},
-  {"\377\200cmsg", h_cmsg_command,     NULL,        CM_HOST},
-  {"\377\200dest", h_dest_command,     NULL,        CM_HOST},
-  {"\377\200ecmd", h_ecmd_command,     NULL,        CM_HOST},
-  {"\377\200host", h_host_command,     NULL,        CM_UNKNOWN},
-  {"\377\200invi", h_invi_command,     NULL,        CM_HOST},
-  {"\377\200loop", h_loop_command,     NULL,        CM_HOST},
-  {"\377\200mode", mode_command,       NULL,        CM_HOST},
-  {"\377\200obsv", h_user_command,     NULL,        CM_HOST},
-  {"\377\200oper", h_oper_command,     NULL,        CM_HOST},
-  {"\377\200ping", h_ping_command,     NULL,        CM_HOST},
-  {"\377\200pong", h_pong_command,     NULL,        CM_HOST},
-  {"\377\200rout", h_rout_command,     NULL,        CM_HOST},
-  {"\377\200sysi", h_sysi_command,     NULL,        CM_HOST},
-  {"\377\200topi", h_topi_command,     NULL,        CM_HOST},
-  {"\377\200uadd", h_uadd_command,     NULL,        CM_HOST},
-  {"\377\200udat", h_udat_command,     NULL,        CM_HOST},
-  {"\377\200umsg", h_umsg_command,     NULL,        CM_HOST},
-  {"\377\200user", h_user_command,     NULL,        CM_HOST},
+  {"\377\200away",	h_away_command,		CM_HOST},
+  {"\377\200cmsg",	h_cmsg_command,		CM_HOST},
+  {"\377\200dest",	h_dest_command,		CM_HOST},
+  {"\377\200ecmd",	h_ecmd_command,		CM_HOST},
+  {"\377\200help",	h_help_command,		CM_HOST},
+  {"\377\200host",	h_host_command,		CM_UNKNOWN},
+  {"\377\200invi",	h_invi_command,		CM_HOST},
+  {"\377\200link",	h_link_command,		CM_HOST},
+  {"\377\200loop",	h_loop_command,		CM_HOST},
+  {"\377\200mode",	mode_command,		CM_HOST},
+  {"\377\200obsv",	h_user_command,		CM_HOST},
+  {"\377\200oper",	h_oper_command,		CM_HOST},
+  {"\377\200ping",	h_ping_command,		CM_HOST},
+  {"\377\200pong",	h_pong_command,		CM_HOST},
+  {"\377\200rout",	h_rout_command,		CM_HOST},
+  {"\377\200sysi",	h_sysi_command,		CM_HOST},
+  {"\377\200topi",	h_topi_command,		CM_HOST},
+  {"\377\200uadd",	h_uadd_command,		CM_HOST},
+  {"\377\200udat",	h_udat_command,		CM_HOST},
+  {"\377\200umsg",	h_umsg_command,		CM_HOST},
+  {"\377\200user",	h_user_command,		CM_HOST},
   
-  {NULL,           0,                  NULL,        0}
+  {NULL,		0,			0}
 };
 
 static char *getargp;
@@ -311,7 +329,7 @@ struct permlink  *find_permlink(const char *name)
 
   for (pl = 0; pl < NR_PERMLINKS; pl++) {
         p = permarray[pl];
-      if (p && !strcmp(p->name, name)) return(p);
+      if (p && !strcasecmp(p->name, name)) return(p);
   }
   return(NULL);
 }
@@ -388,7 +406,7 @@ void free_connection(cp)
 struct connection *cp;
 {
   struct mbuf *bp;
-  struct permlink *p;
+  struct permlink *p = NULLPERMLINK;
   int pl;
 
   for (pl = 0; pl < NR_PERMLINKS; pl++) {
@@ -594,10 +612,13 @@ long gmt;
   struct tm *tm;
 
   tm = localtime(&gmt);
-  if (gmt + 24 * 60 * 60 > currtime)
-    sprintf(buffer, "%2d:%02d", tm->tm_hour, tm->tm_min);
-  else
-    sprintf(buffer, "%-3.3s %2d", monthnames + 3 * tm->tm_mon, tm->tm_mday);
+  if (tm)	{
+	  if (gmt + 24 * 60 * 60 > currtime)
+	    sprintf(buffer, "%2d:%02d", tm->tm_hour, tm->tm_min);
+	  else
+	    sprintf(buffer, "%-3.3s %2d", monthnames + 3 * tm->tm_mon, tm->tm_mday);
+  } else
+	strcpy (buffer, "?????");
   return buffer;
 }
 
@@ -744,11 +765,7 @@ int flisten;
   }
   if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
 #endif
-#ifdef LOGGING
-    openlog(convtype, LOG_PID, LOG_MAIL);
-    syslog(LOG_INFO, "fcntl failed connection request, reason %d", errno);
-    closelog();
-#endif
+    logit (LEV_LINKS, "fcntl failed connection request, reason %d", errno);
 #if defined(__OS2__)
     soclose(fd);
 #else
@@ -759,20 +776,17 @@ int flisten;
 
 #ifdef LOGGING
   if(sin->sin_family == AF_INET){
-    openlog(convtype, LOG_PID, LOG_MAIL);
-
     if ((hp = gethostbyaddr((char *) &sin->sin_addr, sizeof(sin->sin_addr), AF_INET)) != NULL) {
       strncpy(hostname, hp->h_name, 128);
       if (strcmp(hostname, "localhost")) {
-        syslog(LOG_INFO, "connect from %s", hostname);
+        logit(LEV_LINKS, "connect from %s", hostname);
       }
     } else {
-      syslog(LOG_INFO, "connect from %s", inet_ntoa(sin->sin_addr));
+      logit(LEV_LINKS, "connect from %s", inet_ntoa(sin->sin_addr));
     }
     allow = hosts_ctl(convtype, "", inet_ntoa(sin->sin_addr), "");
     if (!allow){
-      syslog(LOG_WARNING, "refused connect from %s",  inet_ntoa(sin->sin_addr));
-      closelog();
+      logit(LEV_LINKS, "refused connect from %s",  inet_ntoa(sin->sin_addr));
 #if defined (__OS2__)
       soclose(fd);
 #else
@@ -780,7 +794,6 @@ int flisten;
 #endif
       return;
     }
-    closelog();
   }
 #endif
   cp = alloc_connection(fd, 0);
@@ -809,11 +822,11 @@ int channel;
 
   for (p = connections; p; p = p->next) {
     if (p->type == CT_USER) {
-      if (p->via && (p->channel == channel)) {
+      if (p->via && (channel == -1 || p->channel == channel)) {
 	n++;
       } else {
 	for (cl = p->chan_list; cl; cl = cl->next) {
-	  if (cl->channel == channel) {
+	  if (channel == -1 || cl->channel == channel) {
 	    n++;
 	    break;
 	  }
@@ -826,28 +839,38 @@ int channel;
 
 /*---------------------------------------------------------------------------*/
 
+int count_topics(void)
+{
+int n = 0;
+register struct channel *ch;
+
+	for (ch = channels; ch; ch = ch->next)
+		if (!(ch->flags & (M_CHAN_S || M_CHAN_I)) && *ch->topic)
+			n++;
+	return n;
+}
+
+/*---------------------------------------------------------------------------*/
+
 int isonchannel(cp, user, host)
 struct connection *cp;
 char *user;
 char *host;
 {
-  struct connection *p;
-  struct clist *cl, *cl1;
+struct connection *p;
+struct clist *cl, *cl1;
 
-  for (p = connections; p; p = p->next) {
-    if (p->type == CT_USER) {
-      if (!p->via) {
-        for (cl1 = cp->chan_list; cl1; cl1 = cl1->next) {
-	  for (cl = p->chan_list; cl; cl = cl->next) {
-	    if (cl->channel == cl1->channel) {
-	      return 1;
-	    }
-	  }
-        }
-      }
-     }
-  }
-  return 0;
+	for (p = connections; p; p = p->next) {
+		if ((p->type == CT_USER) && (!p->via) && (!strcasecmp(p->name, user))) {
+			for (cl1 = cp->chan_list; cl1; cl1 = cl1->next) {
+				for (cl = p->chan_list; cl; cl = cl->next) {
+					if (cl->channel == cl1->channel)
+						return 1;
+				}
+			}
+		}
+	}
+	return 0;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -857,6 +880,35 @@ void clear_locks()
   struct connection *p;
 
   for (p = connections; p; p = p->next) p->locked = 0;
+}
+
+/*---------------------------------------------------------------------------*/
+
+void notify_destinations (dest, host, rev, state)
+struct destination *dest;
+const char *host, *rev;
+int state;
+{
+register struct connection *p;
+char buffer[2048];
+char revstr[40];
+
+	if (dest && ((state && dest->connected) || (!state && !dest->connected)))
+		return;
+	clear_locks();
+	if (rev && *rev)
+		sprintf (revstr, "(%.8s)", rev);
+	else
+		revstr[0] = 0;
+	for (p = connections; p; p = p->next) {
+		if (p->type == CT_USER && !p->via && (p->operator || p->channelop)) {
+			sprintf(buffer, "*** (%s) Server %sing the network: %s %s\n", ts2(currtime), (state) ? "join" : "leav", host, revstr);
+			appendstring(p, buffer);
+			appendprompt(p, 0);
+		}
+	}
+	if (dest)
+		dest->connected = state;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -889,6 +941,7 @@ char *text;
 	  sprintf(buffer, "/\377\200AWAY %s %s %ld %s\n", fromname, hostname, time, text);
         }
 #endif
+	logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	appendstring(p, buffer);
 	p->locked = 1;
       }
@@ -953,6 +1006,7 @@ struct channel *ch;
   for (p = connections; p; p = p->next) {
     if (!p->locked && (p->type == CT_HOST)) {
       sprintf(buffer, "/\377\200MODE %d -sptiml+%s\n", ch->chan, flags);
+      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
       appendstring(p, buffer);
     }
   }
@@ -971,6 +1025,7 @@ int channel;
     if (!p->locked) {
       if (p->type == CT_HOST) {
 	sprintf(buffer, "/\377\200OPER %s %d %s\n", fromname, channel, toname);
+	logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	appendstring(p, buffer);
 	p->locked = 1;
       } else {
@@ -1033,6 +1088,7 @@ long time;
 	} else {
 	  sprintf(buffer, "/\377\200UDAT %s %s %s\n", fromname, hostname, text);
 	}
+	logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	appendstring(p, buffer);
 	p->locked = 1;
       }
@@ -1090,6 +1146,7 @@ char *text;
         if (p->type == CT_HOST) {
 	  if (!p->locked) {
 	    sprintf(buffer, "/\377\200TOPI %s %s %ld %d %s\n", fromname, hostname, time, channel, text);
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(p, buffer);
 	    p->locked = 1;
 	  }
@@ -1279,6 +1336,7 @@ int observer;
 	    } else {
 	      sprintf(buffer, "*** (%s) %s@%s left %s (%s).\n", ts2(currtime), name, host, oldchan, pers);
 	    }
+	    logit (LEV_USERS, "%s@%s left %s", name, host, oldchannel);
 	    appendstring(p, buffer);
 	    appendprompt(p, 0);
 	    p->locked = 1;
@@ -1296,6 +1354,7 @@ int observer;
 	    appendc(p, 3, 0);
 	    sprintf(buffer, "*** (%s) %s@%s joined %s\n", ts2(currtime), name, host, newchan);
 	    appendstring(p, buffer);
+	    logit (LEV_USERS, "%s@%s joined %s", name, host, newchan);
 	    appendprompt(p, 0);
 	    p->locked = 1;
 	  }
@@ -1313,12 +1372,14 @@ int observer;
 	if (newchannel != -1) {
 	  if ((oldchannel != -1) || ((pers) && (*pers) && (*pers != '@'))) {
 	    if (!observer)	{
+		logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    	appendstring(p, buffer);
 	    	sprintf(buffer, "/\377\200UDAT %s %s %s\n", name, host, pers);
 	    }
 	  }
 	}
       }
+      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
       appendstring(p, buffer);
       p->locked = 1;
     }
@@ -1374,6 +1435,7 @@ char *fromname, *toname, *text;
       if (p->via) {
 	if (!p->via->locked) {
 	  sprintf(buffer, "/\377\200UMSG %s %s %s\n", fromname, toname, text);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(p->via, buffer);
 	  p->via->locked = 1;
 	  p->locked = 1;
@@ -1440,6 +1502,7 @@ char *text;
 	if (p->via) {
 	  if (!p->via->locked && !(ch->flags & M_CHAN_L)) {
 	    sprintf(buffer, "/\377\200CMSG %s %d %s\n", fromname, channel, text);
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(p->via, buffer);
 	    p->via->locked = 1;
 	  }
@@ -1505,6 +1568,7 @@ int channel;
       }
       if (p->via && !p->via->locked) {
 	sprintf(buffer, "/\377\200INVI %s %s %d\n", fromname, toname, channel);
+	logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	appendstring(p->via, buffer);
 	return;
       }
@@ -1549,6 +1613,7 @@ int channel;
   for (p = connections; p; p = p->next) {
     if (p->type == CT_HOST && !p->locked) {
       sprintf(buffer, "/\377\200INVI %s %s %d\n", fromname, toname, channel);
+      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
       appendstring(p, buffer);
     }
   }
@@ -1565,26 +1630,28 @@ char *rev;
 {
   struct permlink *l;
   struct destination *d, *d1;
+  struct connection *cp;
   int pl;
   char buffer[2048];
   
   for (d = destinations; d; d = d->next)
-    if (!strcmp(d->name, name)) break;
+    if (!strcasecmp(d->name, name)) break;
   
   if (!d) {
     d = (struct destination *)malloc(sizeof(struct destination));
     if (d) {
       d->last_sent_rtt = 0;
       d->link = p;
+      d->rtt = 0;
       strncpy(d->name, name, HOSTNAMESIZE);
       strncpy(d->rev, rev, NAMESIZE);
-      if (!destinations || (! destinations->name) || (strcmp(destinations->name, name) > 0)) {
+      if (!destinations || (! destinations->name) || (strcasecmp(destinations->name, name) > 0)) {
 	d->next = destinations;
 	destinations = d;
       } else {
 	d1 = destinations;
 	while (d1->next) {
-	  if (strcmp(d1->next->name, name) > 0) {
+	  if (strcasecmp(d1->next->name, name) > 0) {
 	    d->next = d1->next;
 	    d1->next = d;
 	    break;
@@ -1602,6 +1669,14 @@ char *rev;
     d->link = p;
   }
       
+  if (!d->rtt && rtt)	{
+	for (cp = connections; cp; cp = cp->next) {
+		if (!strcasecmp(cp->name, name))
+			break;
+	}
+	if (cp == NULLCONNECTION)
+		notify_destinations(d, name, rev, 1);
+  }
   d->rtt = rtt;
   if (abs(rtt - d->last_sent_rtt) > (d->last_sent_rtt / 8)) {
     for (pl = 0; pl < NR_PERMLINKS; pl++) {
@@ -1612,7 +1687,8 @@ char *rev;
 	} else {
 	  sprintf(buffer, "/\377\200DEST %s 0\n", name);
 	}
-	if (strcmp(d->link->name, l->name)) {
+	if (strcasecmp(d->link->name, l->name)) {
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(l->connection, buffer);
 	  d->last_sent_rtt = rtt;
 	}
@@ -1628,65 +1704,72 @@ char *name;
 struct connection *cp;
 int isperm;
 {
-  struct destination *d;
-  struct permlink *p;
-  int pl;
+struct destination *d;
+struct permlink *p;
+int pl;
 
-  for (pl = 0; pl < NR_PERMLINKS; pl++) {
-    p = permarray[pl];
-    if (p && !strcmp(p->name, name)) {
-      for (d = destinations; d; d = d->next) {
-	if (d->rtt && (d->link == p)) {
-	  update_destinations(p, d->name, 0, "");
+	if (cp != NULLCONNECTION)
+		notify_destinations (NULLDESTINATION, name, cp->rev, 1);
+	for (pl = 0; pl < NR_PERMLINKS; pl++)	{
+		p = permarray[pl];
+		if (p && !strcasecmp(p->name, name))	{
+			for (d = destinations; d; d = d->next)	{
+				if (!isperm && (d->link == p) && cp == NULLCONNECTION)
+					notify_destinations (d, d->name, d->rev, 0);
+				if (d->rtt && (d->link == p))
+					update_destinations(p, d->name, 0, "");
+			}
+			if (cp) {
+				p->connection = cp;
+				p->statetime = currtime;
+				p->tries = 0;
+				p->waittime = 9;
+				p->rxtime = 0;
+				p->txtime = 0;
+				p->testwaittime = currtime;
+				p->testnexttime = currtime + 60;
+				p->retrytime = currtime + p->waittime;
+				if (isperm)
+					p->permanent = isperm;
+			} else {
+				if (!isperm && cp == NULLCONNECTION)	{
+					logit (LEV_LINKS, "disconnect from %s", p->name);
+					notify_destinations (NULLDESTINATION, p->name, p->connection->rev, 0);
+				}
+				if (!p->permanent) {
+					free(p);
+					permarray[pl] = NULLPERMLINK;
+				}
+			}
+			return p;
+		}
 	}
-      }
-      if (cp) {
-	p->connection = cp;
-	p->statetime = currtime;
-	p->tries = 0;
-	p->waittime = 9;
-	p->rxtime = 0;
-	p->txtime = 0;
-	p->testwaittime = currtime;
-	p->testnexttime = currtime + 60;
-	p->retrytime = currtime + p->waittime;
-	if (isperm) {
-	  p->permanent = isperm;
+	for (pl = 0; pl < NR_PERMLINKS; pl++)	{
+		if (!permarray[pl])
+			break;
 	}
-      } else {
-	if (!p->permanent) {
-	  free(p);
-	  permarray[pl] = NULLPERMLINK;
+	if (pl < NR_PERMLINKS)	{
+		p = (struct permlink *) calloc(1, sizeof(*p));
+		strncpy(p->name, name, HOSTNAMESIZE);
+		*p->socket = '\0';
+		*p->command = '\0';
+		p->permanent = 0;
+		p->connection = cp;
+		p->statetime = currtime;
+		p->tries = 0;
+		p->waittime = 9;
+		p->rxtime = 0;
+		p->txtime = 0;
+		p->testnexttime = currtime + 60;
+		p->testwaittime = currtime;
+		p->retrytime = currtime + p->waittime;
+		p->permanent = isperm;
+		permarray[pl] = p;
+	} else {
+		bye_command(cp);		/* no space left in array */
+		return NULLPERMLINK;
 	}
-      }
-      return p;
-    }
-  }
-  for (pl = 0; pl < NR_PERMLINKS; pl++) {
-    if (!permarray[pl]) break;
-  }
-  if (pl < NR_PERMLINKS) {
-    p = (struct permlink *) calloc(1, sizeof(*p));
-    strncpy(p->name, name, HOSTNAMESIZE);
-    *p->socket = '\0';
-    *p->command = '\0';
-    p->permanent = 0;
-    p->connection = cp;
-    p->statetime = currtime;
-    p->tries = 0;
-    p->waittime = 9;
-    p->rxtime = 0;
-    p->txtime = 0;
-    p->testnexttime = currtime + 60;
-    p->testwaittime = currtime;
-    p->retrytime = currtime + p->waittime;
-    p->permanent = isperm;
-    permarray[pl] = p;
-  } else {
-    bye_command(cp);		/* no space left in array */
-    return NULLPERMLINK;
-  }
-  return p;
+	return p;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1727,6 +1810,7 @@ void connect_permlinks()
 	    }
 	  }
 	}
+	logit (LEV_HOSTCMDS, "CMD sent: /..PING");
         appendstring(p->connection, "/\377\200PING\n");
         p->testwaittime = currtime;
         p->testnexttime = currtime + 7300;
@@ -1779,11 +1863,7 @@ void connect_permlinks()
 	}
 	if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
 #endif
-#ifdef LOGGING
-	  openlog(convtype, LOG_PID, LOG_MAIL);
-	  syslog(LOG_INFO, "fcntl failed to %s connect, reason %d", p->name, errno);
-	  closelog();
-#endif
+	  logit(LEV_LINKS, "fcntl failed to %s connect, reason %d", p->name, errno);
 #if defined (__OS2__)
           soclose(fd);
 #else
@@ -1805,11 +1885,7 @@ void connect_permlinks()
           }
 #else
 	  if (errno != EINPROGRESS) {
-#ifdef LOGGING
-	    openlog(convtype, LOG_PID, LOG_MAIL);
-	    syslog(LOG_INFO, "connect failed to %s, reason %d", p->name, errno);
-	    closelog();
-#endif
+	    logit (LEV_LINKS, "connect failed to %s, reason %d", p->name, errno);
 	    close(fd);
 	    continue;
 	  }
@@ -1817,16 +1893,12 @@ void connect_permlinks()
         }
 
 	cp = alloc_connection(fd, linuxbug);
-#ifdef LOGGING
-	if (!cp) {
-	  openlog(convtype, LOG_PID, LOG_MAIL);
-	  syslog(LOG_INFO, "cp == 0 on %s connect", p->name);
-	  closelog();
-	}
-#endif
+	if (!cp)
+		logit(LEV_WARNING, "cp == 0 on %s connect", p->name);
 	p->connection = cp;
         if (*p->command) appendstring(cp, p->command);
 
+	logit (LEV_LINKS, "connect to %s", p->name);
         /* We have made a connection. Now see if there are any backup
          * links, and if so, close them down.
          */
@@ -1836,6 +1908,7 @@ void connect_permlinks()
 
         appendstring(cp, convcmd);
         sprintf(buffer, "/\377\200HOST %s %s %s\n", myhostname, myrev, myfeatures);
+	logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
         appendstring(cp, buffer);
         p->testnexttime = currtime + 5;
       }
@@ -1862,6 +1935,8 @@ char buf[(NAMESIZE * 2) + 2];
 		convert(cp->charset_in, ISO, cp->ibuf);
 
 	if (*cp->ibuf == '/') {
+		if (cp->ibuf[1] == '\377' && cp->ibuf[2] == '\200')
+			logit (LEV_HOSTCMDS, "CMD received /..%s", &cp->ibuf[3]);
 		arglen = strlen(arg = getarg(cp->ibuf + 1, 0));
 		for (cmdp = cmdtable; cmdp->name; cmdp++)
 			if (!strncmp(cmdp->name, arg, arglen)) {
@@ -1927,11 +2002,140 @@ char buf[(NAMESIZE * 2) + 2];
 
 /*---------------------------------------------------------------------------*/
 
+void logit (level, fmt)
+int level;
+const char *fmt;
+{
+#ifdef LOGGING
+va_list args;
+int sysloglevel;
+#ifdef __OS2__
+char *cp;
+#endif
+
+	sysloglevel = (level == LEV_WARNING) ? LOG_WARNING : LOG_INFO;
+	if (currentLOGlevel >= level)	{
+		va_start(args,fmt);
+#ifdef __OS2__
+		cp = ctime(&currtime);
+		cp[19] = 0;
+		printf ("%s: ", &cp[4]);
+		vprintf(fmt, args);
+		printf ("\n");
+#else
+		openlog(convtype, LOG_PID, LOG_MAIL);
+		vsyslog(sysloglevel, fmt, args);
+		closelog();
+#endif
+		va_end(args);
+	}
+#endif
+}
+
+/*---------------------------------------------------------------------------*/
+
+char *
+strupr(s)
+    char *s;
+{
+    register char *p = s;
+
+    while (*p)
+        *p = toupper(*p), p++;
+    return s;
+}
+
+/*---------------------------------------------------------------------------*/
+
+char *
+strlwr(s)
+    char *s;
+{
+    register char *p = s;
+
+    while (*p)
+        *p = tolower(*p), p++;
+    return s;
+}
+
+/*---------------------------------------------------------------------------*/
+
+static int
+ours (buf, search)
+const char *buf, *search;
+{
+char buf2[82], search2[82];
+
+	if (strchr (buf, '*'))
+		return ((search == NULLCHAR) ? 1 : 0);
+	if (search == NULLCHAR)
+		return 1;
+	strcpy (buf2, buf);
+	strcpy (&search2[1], search);
+	search2[0] = ':';
+	strlwr (buf2);
+	strlwr (search2);
+	return ((int)strstr (buf2, search2));
+}
+
+/*---------------------------------------------------------------------------*/
+
+int
+dohelper(name, search)
+char *name;
+const char *search;
+{
+char buf[82], buf2[100];
+int count;
+FILE *fp;
+int foundit = 0;
+int didheader = 0;
+
+	clear_locks();
+	if ((fp = fopen (helpfile, "r")) != (FILE *)0)	{
+		if (search == NULLCHAR)
+			didheader = 1;
+		count = 0;
+		do	{
+			if (fgets (buf, 80, fp))	{
+				if (*buf == '#')
+					continue;	/* skip comments */
+				if (*buf != ':')	{
+					if (count)	{
+						count--;
+						rip (buf);
+						if (!didheader)	{
+							send_msg_to_user ("conversd", name, "*** Usage:");
+							clear_locks();
+							didheader = 1;
+						}
+						sprintf (buf2, "%s%s", (*buf != '/') ? "  " : "", buf);
+						send_msg_to_user ("conversd", name, buf2);
+						clear_locks();
+					}
+				} else	{	/* start of field or continuation */
+					count = (ours (buf, search)) ? 32000 : 0;
+					if (search == NULLCHAR && count)
+						count = 1;
+					if (buf[1] == ':' && count == 1)
+						count--;
+					if (count)
+						foundit = 1;
+				}
+			}
+		} while (!feof (fp));
+		fclose (fp);
+	}
+	return (foundit);
+}
+
+/*---------------------------------------------------------------------------*/
+
 static char *keywords[] = {
 	"Server", "Email", "Sysinfo", "Mode",
-	"Secretnum", "Security", "Link", NULLCHAR};
+	"Secretnum", "Security", "Link", "MaxLinks", "LogLevel", NULLCHAR};
 
-#define NUMKEYWORDS 7
+#define NUMKEYWORDS 9
 
 
 static void read_configuration()
@@ -1972,25 +2176,30 @@ struct permlink *p, *p2;
 						cp = getargcs (0, 1);
 						myhostname = (char *) malloc(strlen(cp)+1);
 						strcpy(myhostname, cp);
+						logit (LEV_CONFIG, "Server = %s", myhostname);
 						break;
 					case 1:	/* Email command - required */
 						cp = getargcs (0, 1);
 						myemailaddr = (char *) malloc(strlen(cp)+1);
 						strcpy(myemailaddr, cp);
+						logit (LEV_CONFIG, "Email = %s", myemailaddr);
 						break;
 					case 2:	/* Sysinfo command - optional */
 						cp = getargcs (0, 1);
 						mysysinfo = (char *) malloc(strlen(cp)+1);
 						strcpy(mysysinfo, cp);
+						logit (LEV_CONFIG, "Sysinfo = %s", mysysinfo);
 						break;
 					case 3:	/* Mode command - optional */
 						cp = getarg (0, 0);
 						if (*cp == 'i')
 							amprnet = 0;
+						logit (LEV_CONFIG, "Mode = %s", (amprnet) ? "amprnet" : "internet");
 						break;
 					case 4: /* Secretnum command - optional */
 						cp = getarg (0, 0);
 						secretnumber = atoi(cp);
+						logit (LEV_CONFIG, "Secretnum = %d", secretnumber);
 						break;
 					case 5:	/* Security command - optional */
 						cp = getarg (0, 0);
@@ -1998,25 +2207,29 @@ struct permlink *p, *p2;
 							restrictedmode = 1;
 						if (*cp == 'o')
 							restrictedmode = 2;
+						logit (LEV_CONFIG, "Security = %s", (!restrictedmode) ? "open" : (restrictedmode == 1) ? "restricted" : "observer");
 						break;
 					case 6:	/* Link command - optional (in theory) */
+						if (permarray == NULLPERMARRAY)
+							permarray = calloc(NR_PERMLINKS, sizeof(struct permlink *));
+						logit (LEV_CONFIG, "Link = %s", getargp);
 						host_name = getargcs(0, 0);
 						group = atoi(getarg(0, 0));
 						quality = atoi(getarg(0, 0));
 						sock_name = getarg(0, 0);
-						primary_link = getargcs(0, 0);
+						primary_link = getargcs(0, 1);
 						if (*host_name && *sock_name) {
 							p = update_permlinks(host_name, NULLCONNECTION, 1);
 							if (p) {
 								strncpy(p->name, host_name, HOSTNAMESIZE);
 								strncpy(p->socket, sock_name, HOSTNAMESIZE);
-								strncpy(p->command, getarg(0, 1), PCMDSIZE);
+								strncpy(p->command, primary_link, PCMDSIZE);
 								p->group = group;
 								p->quality = quality;
 								p->primary= NULL;
 								p->backup= NULL;
 								/* If we have a primary link, find it and link it in */
-								if (*primary_link!='\0') {
+								if (strncmp(sock_name, "unix:", 5) && *primary_link!='\0') {
 									p->waittime = 30;
 									p2= find_permlink(primary_link);
 									p->primary= p2;
@@ -2025,14 +2238,71 @@ struct permlink *p, *p2;
 							}
 						}
 						break;
+					case 7: /* MaxLinks command - optional */
+						{
+						struct permlink **tmp;
+						int links = NR_PERMLINKS;
+
+							NR_PERMLINKS = atoi(getarg(0, 0));
+							tmp = permarray;
+							permarray = calloc(NR_PERMLINKS, sizeof(struct permlink *));
+							if (tmp != NULLPERMARRAY)	{
+								memcpy (permarray, tmp, links * sizeof(struct permlink *));
+								free (tmp);
+							}
+						}
+						logit (LEV_CONFIG, "MaxLinks = %d", NR_PERMLINKS);
+						break;
+					case 8: /* LogLevel command - optional */
+						cp = getarg(0, 0);
+						if (!*cp)	{
+							logit (LEV_ALWAYS, "LogLevel Invalid!");
+							break;
+						}
+						if (isdigit (*cp) || *cp == '-')
+							currentLOGlevel = atoi(cp);
+						else	{
+							switch (*cp)	{
+							case 'a':	currentLOGlevel = LEV_ALWAYS;
+									break;
+							case 'n':	currentLOGlevel = LEV_NOTHING;
+									break;
+							case 'w':	currentLOGlevel = LEV_WARNING;
+									break;
+							case 'l':	currentLOGlevel = LEV_LINKS;
+									break;
+							case 'u':	currentLOGlevel = LEV_USERS;
+									break;
+							case 'h':	currentLOGlevel = LEV_HOSTCMDS;
+									break;
+							case 'c':	if (cp[1] == 'm')
+										currentLOGlevel = LEV_CMDS;
+									else
+										currentLOGlevel = LEV_CONFIG;
+									break;
+							default:	logit (LEV_ALWAYS, "LogLevel Invalid!");
+									continue;
+
+							}
+						}
+						logit (LEV_CONFIG, "LogLevel = %d", currentLOGlevel);
+						break;
 					default:
+						logit (LEV_ALWAYS, "Unknown config command = %s %s", cp, getargp);
 						break;	/* ignore the unknown */
 				}
 			}
 		}
 	}						
-						
-  fclose(fp);
+	fclose(fp);
+	if (!myhostname)	{
+		logit (LEV_ALWAYS, "Unknown Server name");
+		exit (0);
+	}
+	if (!myemailaddr)	{
+		logit (LEV_ALWAYS, "Unknown Email address");
+		exit (0);
+	}
 }
 
 /*---------------------------------------------------------------------------*/
@@ -2098,6 +2368,8 @@ static char theconvcmd[12];
 	sprintf (motdfile, "%s%s%sconvers.motd", dir, sep, prefix);
 	sprintf (restrictfile, "%s%s%sconvers.restrict", dir, sep, prefix);
 	sprintf (accessfile, "%s%s%sconvers.access", dir, sep, prefix);
+	sprintf (noaccessfile, "%s%s%sconvers.noaccess", dir, sep, prefix);
+	sprintf (helpfile, "%s%s%sconvers.help", dir, sep, prefix);
 	sprintf (observerfile, "%s%s%sconvers.observer", dir, sep, prefix);
 	sprintf (issuefile, "%s%s%sconvers.issue", dir, sep, prefix);
 	sprintf (progfile, "%s%s%sconversd", BIN_DIR, sep, prefix);
@@ -2115,6 +2387,8 @@ static char theconvcmd[12];
 	printf ("motdfile: '%s'\n", motdfile);
 	printf ("restrictfile: '%s'\n", restrictfile);
 	printf ("accessfile: '%s'\n", accessfile);
+	printf ("noaccessfile: '%s'\n", noaccessfile);
+	printf ("helpfile: '%s'\n", helpfile);
 	printf ("observerfile: '%s'\n", observerfile);
 	printf ("issuefile: '%s'\n", issuefile);
 	printf ("progfile: '%s'\n", progfile);
@@ -2128,6 +2402,96 @@ static char theconvcmd[12];
 }
 
 
+/*---------------------------------------------------------------------------*/
+
+void
+update_stats (now)
+time_t now;
+{
+int k;
+
+	if (now >= nexthourlystats)	{
+		for (k = 59; k; k--)	{
+			hourly[k].tx    = hourly[k - 1].tx;
+			hourly[k].rx    = hourly[k - 1].rx;
+			hourly[k].start = hourly[k - 1].start;
+		}
+		hourly[0].start = nexthourlystats;
+		nexthourlystats += ONE_HOUR;
+		hoursonline++;
+		hourly[0].rx = hourly[0].tx = 0;
+	}
+	if (now >= nextdailystats)	{
+		for (k = 59; k; k--)	{
+			daily[k].tx    = daily[k - 1].tx;
+			daily[k].rx    = daily[k - 1].rx;
+			daily[k].start = daily[k - 1].start;
+		}
+		daily[0].start = nextdailystats;
+		nextdailystats += ONE_DAY;
+		daysonline++;
+		daily[0].rx = daily[0].tx = 0;
+	}
+}
+
+/*---------------------------------------------------------------------------*/
+
+void
+init_stats(void)
+{
+struct tm *t;
+
+	starttime = time ((time_t *)0);
+	t = localtime (&starttime);
+	t->tm_min = t->tm_sec = 0;
+	hourly[0].start = mktime (t);
+	nexthourlystats = hourly[0].start + ONE_HOUR;
+	if (t->tm_hour)
+		t->tm_hour = 0;
+	daily[0].start = mktime(t);
+	nextdailystats = daily[0].start + ONE_DAY;
+	daily[0].rx = daily[0].tx = hourly[0].rx = hourly[0].tx = 0;
+}
+
+
+/*---------------------------------------------------------------------------*/
+
+#if !defined(__OS2__)
+
+void
+mysighup (int sig)
+{
+struct connection *p;
+
+	/* bring down all the links, users and hosts */
+	for (p = connections; p; p = p->next)
+		bye_command2(p, "link shutdown");
+
+	/* now actually do the disconnects */
+	free_closed_connections();
+	if (sig == SIGHUP)
+		logit (LEV_ALWAYS, "SIGHUP received - restarting process");
+	signal (SIGHUP, mysighup);
+}
+
+/*---------------------------------------------------------------------------*/
+
+void
+loglevel (int sig)
+{
+	switch (sig)	{
+		case SIGUSR1:	currentLOGlevel++;
+				logit (LEV_ALWAYS, "Log level increase by SIGUSR1 to %d", currentLOGlevel);
+				break;
+		case SIGUSR2:	if (currentLOGlevel)	{
+					currentLOGlevel--;
+					logit (LEV_ALWAYS, "Log level decrease by SIGUSR2 to %d", currentLOGlevel);
+				} else
+					logit (LEV_ALWAYS, "Log level attempted decrease by SIGUSR2 to below zero");
+	}
+	signal (sig, loglevel);
+}
+#endif
 
 /*---------------------------------------------------------------------------*/
 
@@ -2166,18 +2530,35 @@ char **argv;
 
 #if defined (__OS2__)
   sock_init();
+#else
+  switch (fork())	{
+	case 0:		/* child remains running */
+			break;
+	case -1:	/* error */
+			fprintf (stderr, "Error forking Converse Server!\n");
+			exit (errno);
+			break;
+	default:	/* parent - dies a quiet death */
+			exit (0);
+  }
 #endif
-  umask(000);
   time (&boottime);
-  for (i = 0; i < FD_SETSIZE; i++) close(i);
   chdir(SEPARATOR);
+  umask(000);
 #if !defined(__OS2__)
+  for (i = 0; i < FD_SETSIZE; i++) close(i);
   setsid();
   signal(SIGPIPE, SIG_IGN);
+  signal(SIGHUP, mysighup);
+  signal(SIGUSR1, loglevel);
+  signal(SIGUSR2, loglevel);
   if (!getenv("TZ")) putenv("TZ=localtime");
 #endif
 
   sprintf(myrev, "TPP-%4.4s", strchr(REV, ':')+2);
+  sp = ctime (&boottime);
+  rip (sp);
+  logit (LEV_CONFIG, "%s started at %s", myrev, sp);
   
   gethostname(buffer, sizeof(buffer));
   if ((sp = strchr(buffer, '.')) != NULL) *sp = 0;
@@ -2221,6 +2602,8 @@ char **argv;
     }
   }
 
+  init_stats();
+  
   for (i = 0; listeners[i].name; i++)
     if ((addr = build_sockaddr(listeners[i].name, &addrlen)) &&
 	(listeners[i].fd = socket(addr->sa_family, SOCK_STREAM, 0)) >= 0) {
@@ -2279,6 +2662,8 @@ char **argv;
 
     time(&currtime);
 
+    update_stats(currtime);
+
     for (i = 0; listeners[i].name; i++)
       if (listeners[i].fd >= 0 && FD_ISSET(listeners[i].fd, &actread))
 	accept_connect_request(listeners[i].fd);
@@ -2295,9 +2680,12 @@ char **argv;
 #if defined(__OS2__)
           psock_errno("recv:");
 #endif
+	  logit ("link failure with %s", cp->name);
 	  bye_command2(cp, "link failure");
 	} else {
 	  cp->received += size;
+	  daily[0].rx += size;
+	  hourly[0].rx += size;
 	  for (i = 0; i < size; i++)
 	    switch (buffer[i]) {
 	    case '\n':
@@ -2337,9 +2725,12 @@ char **argv;
 #if defined(__OS2__)
           psock_errno("send:");
 #endif
+	  logit ("link failure with %s", cp->name);
 	  bye_command2(cp, "link failure");
 	} else {
 	  cp->xmitted += size;
+	  daily[0].tx += size;
+	  hourly[0].tx += size;
 	  bp->data += size;
 	  if (!*bp->data) {
 	    cp->obuf = bp->next;

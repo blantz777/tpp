@@ -4,15 +4,14 @@
  * Modifications by Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
  *
  * Modifications by Brian A. Lantz/KO4KS <brian@lantz.com>
- * $Revision: 1.13 $$Date: 1995/05/11 22:37:18 $
+ * $Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
  */
 
-#define REV "$Revision: 1.13 $"
+#define REV "$Revision: 1.14 $"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <syslog.h>
 #include <ctype.h>
 #include "conversd.h"
 #include "host.h"
@@ -52,9 +51,9 @@ struct connection *cp;
 	  break;
 	}
       }
-      if (!strcmp(p->name, fromname) && !strcmp(p->host, hostname) && found) {
+      if (!strcasecmp(p->name, fromname) && !strcasecmp(p->host, hostname) && found) {
 #else
-      if (!strcmp(p->name, fromname) && !strcmp(p->host, hostname)) {
+      if (!strcasecmp(p->name, fromname) && !strcasecmp(p->host, hostname)) {
 #endif
 	strncpy(p->away, text, AWAYSIZE);
 	p->atime = time;
@@ -147,16 +146,41 @@ char buffer[64];
 
 /*---------------------------------------------------------------------------*/
 
+void h_help_command(cp)
+struct connection *cp;
+{
+char *user, *arg;
+char buffer[100];
+
+	user = getarg(0, 0);
+	arg = getarg(0, 0);
+
+	/* now lookup the help locally */
+	if (!dohelper (user, arg))	{
+		/* if not found locally, then send it on to others */
+		sprintf (cp->ibuf, "/\377\200HELP %s %s\n", user, arg);
+		h_unknown_command(cp);
+	} else	{
+		sprintf (buffer, "*** Extended Help Reply from host: %s\n", myhostname);
+		send_msg_to_user ("conversd", user, buffer);
+		send_msg_to_user ("conversd", user, "***");
+	}
+}
+
+/*---------------------------------------------------------------------------*/
+
 void h_dest_command(cp)
 struct connection *cp;
 {
   char *name, *rev;
   int pl, rtt;
-  struct permlink *l;
+  struct permlink *l = NULLPERMLINK;
 
   name = getargcs(0, 0);
   rtt = atoi(getarg(0, 0));
   rev = getarg(0, 0);
+  if (!strcasecmp (name, myhostname))
+	return;
   for (pl = 0; pl < NR_PERMLINKS; pl++) {
     l = permarray[pl];
     if (l && l->connection && (l->connection == cp)) break;
@@ -188,7 +212,7 @@ struct connection *cp;
   
   for (pl = 0; pl < NR_PERMLINKS; pl++) {
     pp = permarray[pl];
-    if (pp && pp->connection && (pp->connection != cp) && !strcmp(pp->name, name)) {
+    if (pp && pp->connection && (pp->connection != cp) && !strcasecmp(pp->name, name)) {
       bye_command2(pp->connection, "link reorg");
     }
     update_destinations(pp, name, 0, rev);
@@ -221,6 +245,7 @@ struct connection *cp;
 #endif
   update_permlinks(name, cp, 0);
   sprintf(buffer, "/\377\200HOST %s %s %s\n", myhostname, myrev, myfeatures);
+  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
   appendstring(cp, buffer);
   for (p = connections; p; p = p->next) {
     if (p->type == CT_USER) {
@@ -228,17 +253,21 @@ struct connection *cp;
 	for (cl = p->chan_list; cl; cl = cl->next) {
 	  if (cp->amprnet) {
 	    sprintf(buffer, "/\377\200%s %s %s %ld -1 %d %s\n", (p->observer) ? "OBSV" : "USER", p->name, p->host, cl->time, cl->channel, p->pers);
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(cp, buffer);
 	  } else {
 	    sprintf(buffer, "/\377\200%s %s %s %ld -1 %d\n", (p->observer) ? "OBSV" : "USER", p->name, p->host, cl->time, cl->channel);
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(cp, buffer);
 	    if (!p->observer && strcmp(p->name, "@")) {
 	      sprintf(buffer, "/\377\200UDAT %s %s %s\n", p->name, p->host, p->pers);
+	      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	      appendstring(cp, buffer);
 	    }
 	  }
 	  if (cp->features & FEATURE_NICK) {
 	    sprintf(buffer, "/\377\200UADD %s %s %s %d %s\n", p->name, p->host, p->nickname, -1, p->pers ? p->pers : "~~");
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(cp, buffer);
 	  }
 	  if (*p->away) {
@@ -250,39 +279,48 @@ struct connection *cp;
 	    else
 		sprintf(buffer, "/\377\200AWAY %s %s %ld %s\n", p->name, p->host, p->atime, p->away);
 #endif
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(cp, buffer);
 	  }
 	  if (cl->channelop) {
 	    sprintf(buffer, "/\377\200OPER conversd %d %s\n", cl->channel, p->name);
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(cp, buffer);
 	  }
 	  if (p->operator) {
 	    sprintf(buffer, "/\377\200OPER conversd -1 %s\n", p->name);
+	    logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	    appendstring(cp, buffer);
 	  }
 	}
       } else {
 	if (cp->amprnet) {
 	  sprintf(buffer, "/\377\200%s %s %s %ld -1 %d %s\n", (p->observer) ? "OBSV" : "USER", p->name, p->host, p->time, p->channel, p->pers);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(cp, buffer);
 	} else {
 	  sprintf(buffer, "/\377\200%s %s %s %ld -1 %d\n", (p->observer) ? "OBSV" : "USER", p->name, p->host, p->time, p->channel);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(cp, buffer);
 	  if (!p->observer)	{
 		  sprintf(buffer, "/\377\200UDAT %s %s %s\n", p->name, p->host, p->pers);
+		  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 		  appendstring(cp, buffer);
 	  }
 	}
 	if (*p->away) {
 	  sprintf(buffer, "/\377\200AWAY %s %s %d %ld %s\n", p->name, p->host, p->channel, p->atime, p->away);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(cp, buffer);
 	}
 	if (p->channelop) {
 	  sprintf(buffer, "/\377\200OPER conversd %d %s\n", p->channel, p->name);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(cp, buffer);
 	}
 	if (p->operator) {
 	  sprintf(buffer, "/\377\200OPER conversd -1 %s\n", p->name);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(cp, buffer);
 	}
       }
@@ -291,6 +329,7 @@ struct connection *cp;
   for (ch = channels; ch; ch = ch->next) {
     if (*ch->topic) {
       sprintf(buffer, "/\377\200TOPI conversd %s %ld %d %s\n", myhostname, ch->time, ch->chan, ch->topic);
+      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
       appendstring(cp, buffer);
     }
       flags[0] = '\0';
@@ -313,11 +352,13 @@ struct connection *cp;
 	strcat(flags, "l");
       }
       sprintf(buffer, "/\377\200MODE %d -sptiml+%s\n", ch->chan, flags);
+      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
       appendstring(cp, buffer);
   }
   for (d = destinations; d; d = d->next) {
     if (d->rtt) {
       sprintf(buffer, "/\377\200DEST %s %ld %s\n", d->name, d->rtt + 99, d->rev);
+      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
       appendstring(cp, buffer);
     }
   }
@@ -332,6 +373,8 @@ void h_unknown_command(cp)
 struct connection *cp;
 {
 struct connection *p;
+
+	logit (LEV_HOSTCMDS, "CMD relayed: /..%s", &cp->ibuf[3]);
 
 	for (p = connections; p; p = p->next) {
 		if (p->type == CT_HOST && p != cp)
@@ -357,6 +400,24 @@ struct connection *cp;
 
 /*---------------------------------------------------------------------------*/
 
+void h_link_command(cp)
+struct connection *cp;
+{
+char *fromname, *host;
+char buffer[100];
+
+	fromname = getargcs(0, 0);
+	host = getargcs(0, 0);
+	if (!strcasecmp (host, myhostname))	{
+		clear_locks();
+		sprintf (buffer, "*** Links at %s", myhostname);
+		send_msg_to_user ("conversd", fromname, buffer);
+		display_links_command (NULLCONNECTION, fromname);
+	}
+}
+
+/*---------------------------------------------------------------------------*/
+
 void h_oper_command(cp)
 struct connection *cp;
 {
@@ -372,12 +433,12 @@ struct connection *cp;
 
   for (p = connections; p; p = p->next) {
     if (channel == -1) {
-      if ((!strcmp(p->name, toname)) && (p->type == CT_USER)) {
+      if ((!strcasecmp(p->name, toname)) && (p->type == CT_USER)) {
         p->operator = 1;
         send_opermsg(toname, p->host, fromname, -1);
       }
     } else {
-      if (!strcmp(p->name, toname)) {
+      if (!strcasecmp(p->name, toname)) {
         if (p->channel == channel) {
           p->channelop = 1;
         }
@@ -401,6 +462,7 @@ struct connection *cp;
   for (pl = 0; pl < NR_PERMLINKS; pl++) {
     if (permarray[pl] && (permarray[pl]->connection == cp)) {
       sprintf(buffer, "/\377\200PONG %ld\n", permarray[pl]->txtime);
+      logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
       appendstring(cp, buffer);
     }
   }
@@ -450,12 +512,13 @@ struct connection *cp;
   ttl = atoi(getarg(0, 0));
   clear_locks();
   for (d = destinations; d; d = d->next) {
-    if (!strcmp(d->name, dest)) {
+    if (!strcasecmp(d->name, dest)) {
       sprintf(buffer, "*** route: %s -> %s -> %s (%ld)", myhostname, d->link->name, dest, d->rtt);
       send_msg_to_user("conversd", user, buffer);
-      if (ttl && strcmp(d->link->name, dest)) {
+      if (ttl && strcasecmp(d->link->name, dest)) {
 	ttl--;
 	sprintf(buffer, "/\377\200ROUT %s %s %d\n", dest, user, ttl);
+	logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	appendstring(d->link->connection, buffer);
       }
     }
@@ -478,7 +541,7 @@ char buffer[256];
 		sprintf(buffer, "*** System Information for: %s - email to %s\n*** ", myhostname, (myemailaddr) ? myemailaddr : "*** unknown ***");
 		send_msg_to_user ("conversd", user, buffer);
 		clear_locks();
-		sprintf(buffer, "*** %s\n", (mysysinfo) ? mysysinfo : "No additional information available");
+		sprintf(buffer, "*** %s: %s\n", myhostname, (mysysinfo) ? mysysinfo : "No additional information available");
 		send_msg_to_user ("conversd", user, buffer);
 		if (strcasecmp(host, "all"))
 			return;
@@ -521,8 +584,8 @@ struct connection *cp;
   text = getarg(0, 1);
   cp->locked = 1;
   for (p = connections; p; p = p->next) {
-    if (p->type == CT_USER && !strcmp(p->name, fromname) &&
-        !strcmp(p->host, hostname) && strcmp(p->pers, text)) {
+    if (p->type == CT_USER && !strcasecmp(p->name, fromname) &&
+        !strcasecmp(p->host, hostname) && strcasecmp(p->pers, text)) {
       if (p) {
 	strncpy(p->pers, text, PERSSIZE);
       }
@@ -552,15 +615,37 @@ struct connection *cp;
   char *host;
   char *name;
   char *pers;
-  int newchannel;
+  int newchannel = 0;
   int oldchannel;
   struct connection *p;
   struct channel *ch;
   int users_left;
   long time;
 
-  name = getarg(0, 0);
-  host = getargcs(0, 0);
+  pers = name = getarg(0, 0);
+  if (!*pers)
+	return;			/* invalid user name */
+  while (*pers)	{
+	if (!isgraph(*pers))
+		return;		/* invalid user name */
+	pers++;
+  }
+  pers = host = getargcs(0, 0);
+  if (!*pers)
+	return;			/* invalid host name */
+
+  if (!strcmp (pers, "-1"))
+	return;			/* invalid host name */
+
+  while (*pers)	{
+	if (!isgraph(*pers))
+		return;		/* invalid host name */
+	if (!isdigit(*pers))
+		newchannel++;
+	pers++;
+  }
+  if (!newchannel)
+	return;			/* invalid host name - all digits */
   time = atol(getarg(0, 0));
   if (time == 0) time = currtime;
   oldchannel = atoi(getarg(0, 0));
@@ -582,17 +667,16 @@ struct connection *cp;
       if (oldchannel < 0 && p->via != cp && !strcasecmp(p->host, host)) {
 	  char buf[200];
           sprintf(buf,"/\377\200LOOP %s %s %s\n", myhostname, host,p->via ? p->via->name : myhostname);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buf[3]);
 	  appendstring(cp, buf);
-#ifdef LOGGING
-          syslog(LOG_WARNING, "conversd sent: LOOP %s",host);
-#endif
+          logit(LEV_WARNING, "conversd sent: LOOP %s",host);
           bye_command(cp);
           return;
       }
 
       if ((p->via == cp) &&
-	  !strcmp(p->name, name) && 
-	  !strcmp(p->host, host) && 
+	  !strcasecmp(p->name, name) && 
+	  !strcasecmp(p->host, host) && 
 	  p->channel == oldchannel) break;
     }
   }
@@ -609,6 +693,7 @@ struct connection *cp;
     p->notify[0] = '\0';
     p->next = connections;
     connections = p;
+    logit (LEV_USERS, "New user %s@%s", name, host);
   }
   p->time = time;
   p->mtime = time;

@@ -4,7 +4,7 @@
  * Modifications by Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
  *
  * Modifications by Brian A. Lantz/KO4KS <brian@lantz.com>
- * $Revision: 1.3 $$Date: 1995/05/11 22:37:18 $
+ * $Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
  */
 
 #include <signal.h>

@@ -1,12 +1,15 @@
 #! /bin/sh
 #
-# $Revision: 1.3 $$Date: 1995/05/11 22:37:18 $
+# $Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
 #
 echo " "
 echo "This Configure script was written by Fred Baumgarten <dc6iq@insu1.etec.uni-"
 echo "karlsruhe.de> to serve the 'Ping-Pong' conversd program. If you have problems"
 echo "using the script, feel free to fix it and send me patches since I wrote it"
 echo "from scratch and did not test all possibilities :-)"
+echo " "
+echo "This has been modified by Brian A. Lantz/KO4KS <brian@lantz.com> to account"
+echo "for changes needed for TPP and for GCC/ELF compilers"
 echo " "
 echo "It must be given to bash(1), ksh(1) or zsh(1), other shells like csh won't do"
 echo "the job ! Before starting the configuration, let's see if this is one of these..."
@@ -27,6 +30,7 @@ grep BASH /tmp/Configure.01 >/dev/null || exit -1
 rm /tmp/Configure.01
 NETPATH=
 BA=
+GCCELF=
 #
 echo "first, let's have a look at your make utility..."
 make -v 2>/dev/null | head -1 | grep GNU >/dev/null 2>&1 && \
@@ -64,7 +68,12 @@ else
  CDEF0="-Wall -O6 -I\$(TCPLIB_DIR) # -g3 -pedantic"
  LDEF1="-s"
  rm -f getdefs
- gcc -o getdefs -O getdefs.c 2>/dev/null 
+ if [ -d /usr/i486-linuxaout ];then
+  echo "You seem to be running a newer GCC with ELF support."
+  echo "I will use a.out format, since ELF isn't yet supported by TPP...."
+  GCCELF="-b i486-linuxaout"
+ fi
+ gcc $GCCELF -o getdefs -O getdefs.c 2>/dev/null 
  if [ ! -x getdefs ]; then
   echo "hmm, your gcc is broken !"
   rm -f getdefs
@@ -127,6 +136,11 @@ elif [ -r /usr/local/lib/libwrap.a ]; then
  CDEF3="-DLOGGING"
  LDEF0="-L/usr/local/lib"
  LIBWRAP="-lwrap"
+elif [ -r /usr/i486-linuxaout/lib/libwrap.a ]; then
+ echo "Yes, the libwrap.a is available in /usr/i486-linuxaout/lib."
+ CDEF3="-DLOGGING"
+ LDEF0="-L/usr/i486-linuxaout/lib"
+ LIBWRAP="-lwrap"
 else
  echo "no, I was unable to find the tcp wrapper library. Would have been"
  echo "nice to have it, but it really doesn't matter at all."
@@ -143,6 +157,11 @@ elif [ -r /usr/local/lib/libspeak.a ]; then
  echo "Yes, the libspeak.a is available in /usr/local/lib."
  CDEF4="-DPCSP"
  LDEF0="-L/usr/local/lib"
+ LIBSPEAK="-lspeak"
+elif [ -r /usr/i486-linuxaout/lib/libspeak.a ]; then
+ echo "Yes, the libspeak.a is available in /usr/i486-linuxaout/lib."
+ CDEF4="-DPCSP"
+ LDEF0="-L/usr/i486-linuxaout/lib"
  LIBSPEAK="-lspeak"
 else
  echo "no, I was unable to find the pc speaker library. Don't worry about it"
@@ -351,7 +370,15 @@ echo "LIBSPEAK= $LIBSPEAK"
 echo "RL= $RL"
 echo "PSEXT= $PSEXT"
 #
-head -6 Makefile.in >Makefile.new
+if [ -z GCCELF ]; then
+ head -26 Makefile.in >Makefile.new
+else
+ head -11 Makefile.in >Makefile.new
+ echo "#CTYPE =" >>Makefile.new
+ echo "# use this line for non-elf 2.6.x non-ELF" >>Makefile.new
+ echo "CTYPE = -b i486-linuxaout" >>Makefile.new
+ head -26 Makefile.in | tail -n 12 >>Makefile.new
+fi
 echo "DATA_DIR= $DATA_DIR" >>Makefile.new
 echo "CONF_DIR= $CONF_DIR" >>Makefile.new
 echo "BIN_DIR= $BIN_DIR" >>Makefile.new
@@ -359,7 +386,7 @@ echo "UBIN_DIR= $UBIN_DIR" >>Makefile.new
 echo "MAN_DIR= $MAN_DIR" >>Makefile.new
 echo "TCPLIB_DIR= $NETPATH" >>Makefile.new
 echo "BA= $BA" >>Makefile.new
-echo "CC= $CC" >>Makefile.new
+echo "CC= $CC \$(CTYPE) \$(LTYPE)" >>Makefile.new
 echo "CDEF0= $CDEF0" >>Makefile.new
 echo "CDEF1= $CDEF1" >>Makefile.new
 echo "CDEF2= $CDEF2" >>Makefile.new
@@ -371,7 +398,7 @@ echo "LIBWRAP= $LIBWRAP" >>Makefile.new
 echo "LIBSPEAK= $LIBSPEAK" >>Makefile.new
 echo "RL= $RL" >>Makefile.new
 echo "PSEXT= $PSEXT" >>Makefile.new
-tail +26 Makefile.in >>Makefile.new
+tail +46 Makefile.in >>Makefile.new
 mv Makefile.new Makefile
 #
 echo " "

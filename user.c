@@ -4,16 +4,22 @@
  * Modifications by Fred Baumgarten <dc6iq@insu1.etec.uni-karlsruhe.de>
  *
  * Modifications by Brian A. Lantz/KO4KS <brian@lantz.com>
- * $Revision: 1.13 $$Date: 1995/05/11 22:37:18 $
+ * $Revision: 1.14 $$Date: 1995/06/16 14:40:35 $
  */
 
-#define REV "$Revision: 1.13 $"
+#define REV "$Revision: 1.14 $"
 
 #include <stdio.h>
 #include <stdlib.h>
+#if defined (__OS2__)
+#include <string.h>
+#include <utils.h>
+#include "pp_os2.h"
+#else
 #include <strings.h>
 #include <unistd.h>
 #include <ctype.h>
+#endif
 #include <time.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -23,100 +29,25 @@
 #include "host.h"
 #include "convert.h"
 
-#ifdef LOGGING
-#if defined(mips)      /* rotten OS, isn't it ? */
-#include <sys/syslog.h>
-#else
-#include <syslog.h>
-#endif
-#endif
 
 #if defined(mips) || defined (_AIX)     /* no headerfiles for the whole stuff ? */
 extern int strncasecmp __ARGS((char *s1, char *s2, int n));
-#ifdef LOGGING
-extern void closelog __ARGS((void));
-extern void openlog __ARGS((__const char *, int, int));
-extern int setlogmask __ARGS((int));
-extern void syslog __ARGS((int, __const char * __DOTS));
-extern void vsyslog __ARGS((int, __const char *, va_list));
 #endif
-#endif
+
+extern long seed;
+static void conv_randomize __ARGS((void));
+static int conv_random __ARGS((int num, int base));
 
 
 #if defined(sun)                       /* brrrr - how ugly :-( */
 #define PATH_MAX 128
 #endif
 
-char help_all[]="If you are in /query mode, a text written with /all at the front will\nbe displayed as a normal convers text written to all users on this channel.\n";
-
-char help_away[]="/away sets an away-text for the other users. called with no additional\narguments, you are marked as being back again.\n";
-
-char help_beep[]="The beep command toggles a warning bell (^G) being sent before every message\ncoming from another user. This command really is a subset of the /prompt command,\nsee there.\n";
-
-char help_char[]="With this command, you can tell the convers deamon which type of umlauts you\nprefer to use. The Syntax is /char [intype [outtype]]. For example, if you work\non an Atari st you could say: \"/char atari atari\". If you use a pc and like to\nwrite your own umlauts in TeX style, \"/char tex pc\" may work. Play a bit around\nwith this feature ! Special Thanks to Thommy, <dl9sau@zedat.fu-berlin.de> (Inter-\nnet mail) <dl9sau@db0sao.ampr.org> (AmPR-Net mail) who wrote this nice feature.\nSuggestions to this feature should be redirected to him :-)\n";
-
-char help_cq[]="Invoking this command will send out a message like:\n    *** callsign@hostname channel xx calling CQ [topic]'\nwhere 'xx' is your current channel number and 'topic' is an optional\ntext string. This will be displayed as a normal convers text written to all users on all channels.\n";
-
-char help_dest[]="All Pingpong hosts in the network being connected to each other are listed.\nThe numbers shown in the list are response times in seconds.\n";
-
-char help_excl[]="The exclude command is the opposite of the /msg command. You can send messages\nto all users on the channel except the one given as the first parameter. In-\nternally these messages are sent as private messages to the users, so links\nare flooded a bit more :-)\n";
-
-char help_halt[]="The halt command is a special operator mode command that is used to bring a\nconfused or troublesome server to a halted condition. This does everything\nthat the /restart command does, and then goes into an infinite loop,\nnot allowing new connects or links, but also not exiting the program.\nWhile it's usefulness is limited, when you need it, you NEED it ;-)\n";
-
-char help_help[]="The help command may be invoked with an additional parameter. I believe you\nhacked in \"help help\" to see this, right ? :-). better try out help options\nthat are followed by an additional command. BTW: the preceding \"/\" must not be\ngiven for the command's name in help command.\n";
-
-char help_invi[]="An invitation to the named user is sent. The invite is passed through all\nconvers nodes in the net. If the user is on another channel, he will be able\nto join your private channel. If he is online on a unix machine, he will\nreceive the invitation message via standard broadcast by conversd. In the\nlatter case he will be unable to join a private channel directly.\n";
-
-char help_join[]="Join another channel. Unlike other other conversd implementations Ping-Pong-\nconversd supports multiple channel joins the same time. Thus the old channel\nis not left. You may do this by invoking \"/leave\".\n";
-
-char help_last[]="The last sign on and sign of of the specified user is diplayed. You must at\nknow his name then the data base will be searched to look up the login/out\ntime. Special thanks to Wolfgang Tremmel for his basic work on this item\nHis email adresses are <dh2paf@db0sao.ampr.org> and <tremmel@ira.uka.de>.\n"; 
-
-char help_leav[]="Invoking this command you will leave the actual channel or the specified\nchannel. If the given channel is your last existence in the convers channel,\nyou'll quit the whole program.\n";
-
-char help_link[]="The current link state is displayed. In the standard version, host name,\nlink state, link round trip times, neighbour revision codes and state time\nfollowed by time of next try and count of connect tries (on disconnected or\nconnecting links) are shown, connected lines print out their queue length\nand total transmit statistics.\nIf you are sysop, you may also set up or remove links at runtime.\nAdding a link might happen like this:\n\"/l dc6iq-u 2 4 unix:/tcp/.sockets/netcmd connect tcp dc6iq 3600\"\nIn this command a host called dc6iq-u will be entered into group 2 by\nquality 4. The link will be established by using WAMPES.\n";
-
-char help_list[]="All channels, their topics (if set), flags (if some) and users are displayed.\n";
-
-char help_me[]="If you want to display an action you take, you might use this command. E.g.\nentering the line \"/me yawns\" all connected users in this channel will see\na message like: \"*** dc6iq yawns\"\n";
-
-char help_mode[]="The mode command is one of the most complicated ones. It is invoked with\n/mode <channel> <+|-><t|i|s|m|p|l|o<name>>. Flags may be a set of the following:\n\tt - channel topic may be set by channel operators only\n\ti - channel is invisible for users not on it\n\ts - channel is secret, only its number not displayed\n\tm - channel is moderated, only channel-operators may talk\n\tp - channel is private, invitation needed to join here\n\tl - channel is local, no text forwarding to other nodes (NYI)\n\to<name> - make <name> a channel operator\n\nThe plus indicates an option to be set, a dash resets the option. A combination\nof + and - is allowed so the following command will work: \"/mode 69 -s+todc6iq\".\nChannel 69 is no longer secret, but topics may be set only by channel operators.\nIn addition the user dc6iq becomes a channel operator.\n"; 
-
-char help_msg[]="Send a text to one special user or a joined channel. If the message should be\nredirected to a channel, The command must be invoked in this syntax:\n\"/msg #<channel> <text>\". The adressee (if user) can indicate the private\ncharacter of the message due to additional asterisks in his received lines.\na mesage written by dc6iq to dc1ik looks like this: \"/m dc1ik This is a Test\"\nwill be received by dc1ik like this: \"<*dc6iq*>: This is a test\".\n";
-
-char help_noti[]="You are notified if one person out of the notification list appears on any\nchannel in this convers. E.g. \"/notify + dc1ik\" adds the user dc1ik to the\nnotification list, \"/notify - db4ut\" removes him from the list. The list is\ninitially treated as if a plus \"+\"-sign was given, multiple lists may be\nspecified. The following command would be legal and would result in adding\ndc1ik, db4ut and dg3kcr to the list, while removing dc6iq and dh2paf:\n\"/notify dh2paf + dc1ik db4ut - dc6iq dh2paf +dg3kcr\"\nRemoving non-members to the list is ignored.\n";
-
-char help_oper[]="Invoking this command, a random number from 0..99999 will be displyed.\nTake each digit, multiply with the corresponding digit in the secret number\nat the configuration file, sum it and enter the number by invoking \"/oper <n>\".\n";
-
-char help_pers[]="A brief description can be set up, accessible to all users via the \"/who\"-\ncommand. A typical Message looks like this: \"/pers Fred, Buechig, JN49fb\".\n";
-
-char help_prom[]="The prompt command takes up to four arguments in one concatenated string.\nThus \"/prompt abcd\" will set up \"a\" for the query prompt, \"b\" for the\nstandard prompt. \"d\" is the character to remove the prompt, and \"c\" is\ndisplayed whenever a text is sent to you. Normally you make \"c\" a control-G\n(beep char) and \"d\" a backspace or delete character (control-h or 0x7f).\n";
-
-char help_quer[]="The username given as argument will be the only recipient for all further\ntexts. They are send as private messages (just like /m). With no optional\nargument, the further texts go into the whole channel again.\n";
-
-char help_quit[]="Passing this command to conversd, you will retire from the famous Ping-Pong\nconversation. I hope you enjoyed this stuff :-)\n";
-
-char help_rest[]="This is a operator mode command that brings down all active links and users.\nThe server remains up and active after the /restart command is complete.\nThis is good to flush the system and start fresh, with requiring the\nserver to exit and restart.\n";
-
-char help_sysi[]="Requests system information about a specific host. The information can contain\nanything, but should at least contain the email address of the sysop\nof that site\n";
-
-char help_topi[]="A brief description of the channel topic can be set. Other users can look\nit up with the \"/who quick\" or \"/list\" commands. If the channel number is\nomitted, the topic will be set to the current channel, else to the desired one.\nif no #channel is given, the topic will appear on the current channel, if speci-\nfied, the topic on that channel will be set (only if youre logged on to that\nchannel). To clear a topic, just try to set a topic like \"@\" :-)\nAn empty topic command diplays the current's channel topic.\n";
-
-char help_upti[]="The uptime command tells us how long this conversd is up and running.\n";
-
-char help_verb[]="The verbose flag is toggled. You will be flooded with information if you\nenable this feature.\n";
-
-char help_vers[]="Print out version information to this software.\n";
-
-char help_who[]="The who command supports up to four switches. An \"a\" will diplay all users\nand their Away texts, if set. A \"l\" generates a _long_ list containing personal\ntexts, away texts and Queue informations. A \"q\" gives a brief list. An asterisk\n\"*\" displays the users on your current channel in normal mode.\nIf you want to get informations about specific users, you can use the \"who u userlist\" variant.";
-
-char help_whoi[]="This is a question to conversd. \"/whois dc6iq\" will show all available\ninformations about dc6iq, i.e. joined channels, personal description,\naway message and times.";
-
-char help_widt[]="Tell conversd about your screen width. Then formatted messages will use the\nentire screen. It is set to 80 by default.\n";
-
 extern struct cmdtable cmdtable[];
 static int breakins;
 
 
+#ifdef SAMPLE
 void test1_command(cp)
 struct connection *cp;
 {
@@ -130,6 +61,7 @@ struct connection *cp;
 	clear_locks();
 	send_msg_to_channel("conversd", 6809, "ECMD Test command executed");
 }
+#endif
 
 /*---------------------------------------------------------------------------*/
 
@@ -197,7 +129,7 @@ struct connection *cp;
 #else
     for (p = connections; p; p = p->next) {
       if (p->type == CT_USER) {
-        if (!strcmp(p->name, cp->name) && !strcmp(p->host, cp->host)) {
+        if (!strcasecmp(p->name, cp->name) && !strcasecmp(p->host, cp->host)) {
           strncpy(p->away, s, AWAYSIZE);
           p->atime = currtime;
         }
@@ -217,7 +149,7 @@ struct connection *cp;
 #else
       for (p = connections; p; p = p->next) {
 	if (p->type == CT_USER) {
-	  if (!strcmp(p->name, cp->name) && !strcmp(p->host, cp->host)) {
+	  if (!strcasecmp(p->name, cp->name) && !strcasecmp(p->host, cp->host)) {
 	    *p->away = '\0';
 	    p->atime = currtime;
 	    p->mtime = currtime;
@@ -362,7 +294,7 @@ struct connection *cp;
   struct channel *ch;
   struct connection *p;
   int printit, first;
-  struct clist *cl;
+  struct clist *cl, *cl2;
 
   s = getarg(0, 0);
 
@@ -373,7 +305,7 @@ struct connection *cp;
     for (ch = channels; ch; ch = ch->next) {
       if (ch->chan == cp->channel) break;
     }
-    if (*ch->topic) {
+    if (ch && *ch->topic) {
       sprintf(buffer, "*** current Topic is: %s\n", ch->topic);
       appendstring(cp, buffer);
     }
@@ -430,6 +362,10 @@ struct connection *cp;
   if (!cl) {
     cp->locked = 1;
     send_user_change_msg(cp->name, cp->host, -1, newchannel, cp->pers, cp->time, cp->observer);
+    if (!count_user(newchannel))	{
+	    cp->locked = 0;
+	    logit (LEV_CMDS, "Channel %d created by %s@%s", newchannel, cp->name, cp->host);
+    }
     cl = (struct clist *)malloc(sizeof(struct clist));
     cl->time = currtime;
     cp->mtime = currtime;
@@ -439,9 +375,22 @@ struct connection *cp;
       cl->channelop = 0;
     }
     cl->channel = newchannel;
-    cl->next = cp->chan_list;
-    cp->chan_list = cl;
-    cp->locked = 0;
+    if (cp->chan_list->channel > newchannel)	{ /* only occurs with 1st entry */
+	cl->next = cp->chan_list;
+	cp->chan_list = cl;
+    } else for (cl2 = cp->chan_list; cl2; cl2 = cl2->next)	{
+	if (cl2->next)	{	/* if there IS a next entry */
+		if (cl2->next->channel > newchannel)	{
+			cl->next = cl2->next;
+			cl2->next = cl;
+			break;
+		}
+	} else	{
+		cl2->next = cl;
+		cl->next = NULLCLIST;
+		break;
+	}
+    }
   }
   cp->channel = newchannel;
   sprintf(buffer, "*** (%s) You are now talking to channel %d. ", ts2(currtime), cp->channel);
@@ -464,6 +413,7 @@ struct connection *cp;
     for (p = connections; p; p = p->next) {
       if (p->type == CT_HOST) {
         sprintf(buffer, "/\377\200MODE %d +o%s\n", cp->channel, cp->name);
+	logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
         appendstring(p, buffer);
       }
     }
@@ -524,8 +474,7 @@ struct connection *cp;
 void cstat_command(cp)
 struct connection *cp;
 {
-  links_command(cp);
-  appendstring(cp, "\n");
+  display_links_command(cp, (*cp->name) ? cp->name : NULLCHAR);
   hosts_command(cp);
 }
 
@@ -534,112 +483,32 @@ struct connection *cp;
 void help_command(cp)
 struct connection *cp;
 {
-  char *s1;
-  struct cmdtable *cmdp;
+char buf[255];
+char *search;
+int prompttype = 1;
 
-  s1 = getarg(0, 0);
-
-  if (*s1 == '\0') {
-    appendstring(cp, "Commands may be abbreviated. Commands are:\n");
-
-    appendstring(cp, "/?                      Prints a short summary of the available commands\n");
-    appendstring(cp, "/Away [text]            Mark user as being away\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/ACtion text            Write action to channel\n");
-#endif
-    appendstring(cp, "/ALl text               Send text to all users\n");
-    appendstring(cp, "/Beep                   Toggle Beep-Mode\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/Bell                   Toggle Beep-Mode\n");
-    appendstring(cp, "/BYe                    Terminate the convers session\n");
-#endif
-    appendstring(cp, "/Channel n              Switch to channel n\n");
-    appendstring(cp, "/CHARset [in [out]]     Change terminal emulation (default ansi)\n");
-    appendstring(cp, "/CQ [text]              Sends a CQ to all users\n");
-    appendstring(cp, "/CUt                    Simulates the cutting of a card deck/displays selection\n");
-    appendstring(cp, "/Destinations           List reachable ping-pong hosts\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/Exit                   Terminate the convers session\n");
-    appendstring(cp, "/EXClude user text      Send Text to all on channel except user\n");
-#endif
-    appendstring(cp, "/HAlt                   Halt the convers server - operator-only command\n");
-    appendstring(cp, "/Help [command]         Print help information\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/HOsts                  List reachable ping-pong hosts\n");
-#endif
-    appendstring(cp, "/Invite user            Invite user to join your channel\n");
-    appendstring(cp, "/IMsg user text         Send Text to all on channel except user\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/IWrite user text       Send Text to all on channel except user\n");
-    appendstring(cp, "/Join                   Switch to channel n\n");
-#endif
-    appendstring(cp, "/Links [args]           List or setup links (see \"help links\")\n");
-    appendstring(cp, "/LAst user              List last appearances of user\n");
-    appendstring(cp, "/LEave [channel]        Leaves specified or default channel\n");
-    appendstring(cp, "/LISt                   List all channels and topics\n");
-    appendstring(cp, "/Msg user|#channel text Send message to a user or joined channel\n");
-    appendstring(cp, "/ME text                Write action to channel\n");
-    appendstring(cp, "/MOde #channel options  Set channel options\n");
-    appendstring(cp, "/News                   Prints out the current PingPong 'news'\n");
-    appendstring(cp, "/NIckname name          Set the name you will be identified by\n");
-    appendstring(cp, "/NOnickname             Reset nickname to your username\n");
-    appendstring(cp, "/NOTify [calls]         Send notice if one of calls signs on\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/NOTE [text]            Set personal description\n");
-#endif
-    appendstring(cp, "/Operator [number]      Become operator\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/Page user              Page a user to join your channel\n");
-    appendstring(cp, "/PErsonal [text]        Set personal description\n");
-#else
-    appendstring(cp, "/Personal [text]        Set personal description\n");
-#endif
-    appendstring(cp, "/PRompt abcd            Prompts a=query b=std c=ctrl-g d=ctrl-h\n");
-    appendstring(cp, "/Quit                   Terminate the convers session\n");
-    appendstring(cp, "/QUEry [user]           Start/End a private conversation\n");
-    appendstring(cp, "/QUOte                  Sends host's Quote-of-the-day to the current channel\n");
-    appendstring(cp, "/Realname [user]        List nicknames and realnames of users\n");
-    appendstring(cp, "/REStart                Restart the convers server - operator-only command\n");
-    appendstring(cp, "/ROll                   Simulates the rolling of two dice/displays selection\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/Send user text         Send a private message to user\n");
-#endif
-    appendstring(cp, "/SMiley                 Displays a random 'smiley' and its meaning\n");
-    appendstring(cp, "/SYsinfo [host]         Requests information about a specific host site\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/SYSOp [number]         Become operator\n");
-#endif
-    appendstring(cp, "/Time                   Sends host's current time to all on the current channel\n");
-    appendstring(cp, "/TOpic [#chan] [text]   Set channel topic. Text=@ removes topic\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/Users [*|A|L|Q]        List users and their channel numbers\n");
-#endif
-    appendstring(cp, "/UPtime                 How long has this conversd been up ?\n");
-    appendstring(cp, "/Verbose                Toggles verbose Flag\n");
-    appendstring(cp, "/VERSion                Show version information\n");
-    appendstring(cp, "/Who [*|A|L|Q|U users]  List users and their channel numbers\n");
-    appendstring(cp, "/WHOIs [user]           Gives complete information about a user\n");
-    appendstring(cp, "/WIdth [value]          Set/show terminal width\n");
-#ifdef VERBOSEHELP
-    appendstring(cp, "/WRite user text        Send a private message to user\n");
-#endif
-  } else {
-    for (cmdp = cmdtable; cmdp->name; cmdp++) {
-      if ((cmdp->states & (1 << cp->type)) && !strncasecmp(cmdp->name, s1, strlen(s1))) {
-	break;
-      }
-    }
-    if (cmdp->name) {
-      if (cmdp->help) {
-	appendstring(cp, cmdp->help);
-      } else {
-	appendstring(cp, "Help on this command not yet implemented...\nWrite it - or try another one :-)\n");
-      }
-    } else {
-      appendstring(cp, "No such command...\n");
-    }
-  }
-  appendprompt(cp, 1);
+	search = strdup(getarg(0, 0));
+	if (*search == '/')
+		search++;
+	if (!*search)	{
+		sprintf (buf, "Conversd Commands for TPP-%4.4s at %s\n\n", strchr(REV, ':')+2, myhostname);
+		appendstring (cp, buf);
+	}
+	if (!dohelper (cp->name, (*search) ? search : NULLCHAR))	{
+		if (ecmd_exists (search))	{
+			sprintf (cp->ibuf, "/\377\200HELP %s %s\n", cp->name, search);
+			h_unknown_command(cp);
+			sprintf (buf, "*** Extended Help Request for command '%s' sent...\n", search);
+			appendstring(cp, buf);
+			prompttype = 0;
+		} else	{
+			appendstring(cp, "No help found for '");
+			appendstring(cp, search);
+			appendstring(cp, "'...\n");
+		}
+	}
+	appendprompt (cp, prompttype);
+	free (search);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -651,6 +520,7 @@ struct connection *cp;
   struct destination *d;
   int i = 1;
   char *dest;
+  int prompttype = 1;
   
   dest = getargcs(0, 0);
 
@@ -677,8 +547,10 @@ struct connection *cp;
 	clear_locks();
 	sprintf(buffer, "*** route: %s -> %s -> %s (%ld)\n", myhostname, d->link->name, dest, d->rtt);
         appendstring(cp, buffer);
+	prompttype = 0;
 	if (strcasecmp(dest, d->link->name)) {
 	  sprintf(buffer, "/\377\200ROUT %s %s 99\n", dest, cp->name);
+	  logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
 	  appendstring(d->link->connection, buffer);
 	}
 	break;
@@ -689,7 +561,7 @@ struct connection *cp;
       appendstring(cp, buffer);
     }
   }
-  appendprompt(cp, 1);
+  appendprompt(cp, prompttype);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -713,7 +585,7 @@ struct connection *cp;
       send_msg_to_user(buf, p->name, text);
       q = p->next;
       while (q) {
-        if (!strcmp(p->name, q->name)) {
+        if (!strcasecmp(p->name, q->name)) {
 	  q->locked = 1;
         }
         q = q->next;
@@ -870,109 +742,145 @@ struct connection *cp;
 
 /*---------------------------------------------------------------------------*/
 
+void display_links_command (cp, user)
+struct connection *cp;
+char *user;
+{
+char buffer[2048], tmp[64], tmp2[64], tmp3[64], tmp4[64];
+char *cptr;
+int pl;
+struct permlink *pp;
+long rxdivisor, txdivisor;
+
+	if (user)	{
+		clear_locks();
+		send_msg_to_user ("conversd", user, "Host       State        Quality Software  Since NextTry Tries Queue    RX    TX");
+	} else
+		appendstring (cp, "Host       State        Quality Software  Since NextTry Tries Queue    RX    TX\n");
+	for (pl = 0; pl < NR_PERMLINKS; pl++) {
+		pp = permarray[pl];
+		if (pp) {
+			sprintf(buffer, "%-10.10s ", pp->name);
+			cptr = &buffer[strlen(buffer)];
+			if (!pp->connection) {
+				strcpy(tmp, ts(pp->retrytime)),
+				sprintf(cptr, "%s   ---            %s %s  %5d",
+					(pp->primary?"Backup link ":"Disconnected"),
+					ts(pp->statetime), tmp, pp->tries);
+			} else {
+				if (pp->connection->type == CT_HOST) {
+					if (pp->txtime || pp->rxtime) {
+						if (pp->rxtime == -1)
+							sprintf(tmp2, "  %3s  ", ts3(pp->txtime,tmp3));
+						else
+							sprintf(tmp2, "%3s/%-3s", ts3(pp->txtime,tmp3), ts3(pp->rxtime,tmp4));
+					} else
+						strcpy(tmp2, "  ---  ");
+					rxdivisor = (pp->connection->received > (ONE_MEG * 9)) ? ONE_MEG : ONE_K;
+					txdivisor = (pp->connection->xmitted > (ONE_MEG * 9)) ? ONE_MEG : ONE_K;
+					sprintf(cptr, "Connected    %s %8.8s %s               %5d %4d%c %4d%c",
+						tmp2, pp->connection->rev, ts(pp->connection->time),
+						queuelength(pp->connection->obuf), (int) (pp->connection->received/rxdivisor),
+						(rxdivisor == ONE_K) ? 'K' : 'M', (int)(pp->connection->xmitted/txdivisor),
+						(txdivisor == ONE_K) ? 'K' : 'M');
+				} else {
+					strcpy(tmp, ts(pp->retrytime));
+					sprintf(cptr, "Connecting     ---            %s %s  %5d",
+						ts(pp->statetime), tmp, pp->tries);
+				}
+			}
+			if (user)	{
+				clear_locks();
+				send_msg_to_user ("conversd", user, buffer);
+			} else	{
+				appendstring (cp, buffer);
+				appendstring (cp, "\n");
+			}
+		}
+	}
+	if (user)	{
+		clear_locks();
+		send_msg_to_user ("conversd", user, "***");
+	} else
+		appendstring (cp, "\n");
+}
+
+/*---------------------------------------------------------------------------*/
+
 void links_command(cp)
 struct connection *cp;
 {
-  char buffer[2048], tmp[64], tmp2[64], tmp3[64], tmp4[64];
-  char *hostname, *sock_name, *cmd;
-  int quality, group;
-  int pl;
-  struct permlink *pp, *p;
+char buffer[2048];
+char *hostname, *sock_name, *cmd;
+int quality, group = 0;
+int pl;
+struct permlink *pp, *p;
+struct connection *cpp;
 
-  hostname = getargcs(0, 0);
-  if (hostname && *hostname) {
-    if (!cp->operator) {
-      appendstring(cp, "You must be an operator to set up new links\n");
-    } else {
-      if (strcmp(hostname, "-")) {
-	for (pl = 0; pl < NR_PERMLINKS; pl++) {
-	  pp = permarray[pl];
-	  if (pp && !strcmp(pp->name, hostname)) {
-	    if (pp->connection->type == CT_HOST) {
-	      bye_command2(pp->connection, "link killed");
-	    }
-	    permarray[pl] = NULLPERMLINK;
-	    free(pp);
-	    break;
-	  }
-	}
-	p = update_permlinks(hostname, NULLCONNECTION, 0);
-	if (p) {
-	  group = atoi(getarg(0, 0));
-	  quality = atoi(getarg(0, 0));
-	  sock_name = getarg(0, 0);
-	  cmd = getarg(0, 1);
-	  strncpy(p->name, hostname, HOSTNAMESIZE);
-	  strncpy(p->socket, sock_name, HOSTNAMESIZE);
-	  strncpy(p->command, cmd, PCMDSIZE);
-	  p->group = group;
-	  p->quality = quality;
-	  p->permanent = 1;
-	  permarray[pl] = p;
-	} else {
-	  appendstring(cp, "Link table full !\n");
-	}
-      } else {
 	hostname = getargcs(0, 0);
-	for (pl = 0; pl < NR_PERMLINKS; pl++) {
-	  pp = permarray[pl];
-	  if (pp && !strcmp(pp->name, hostname)) {
-	    if (pp->connection->type == CT_HOST) {
-	      bye_command2(pp->connection, "link killed");
-	    }
-	    permarray[pl] = NULLPERMLINK;
-	    free(pp);
-	    break;
-	  }
+	cmd = getargcs (0, 0);
+	if (!hostname || !*hostname)
+		display_links_command (cp, NULLCHAR);
+	else	{	
+		if (!*cmd)	{
+			if (!strcasecmp(hostname, myhostname))
+				display_links_command (NULLCONNECTION, cp->name);
+			else	for (cpp = connections; cpp; cpp = cpp->next) {
+					if (cpp->type == CT_HOST && !cpp->locked)	{
+						sprintf(buffer, "/\377\200LINK %s %s\n", cp->name, hostname);
+						logit (LEV_HOSTCMDS, "CMD sent: /..%s", &buffer[3]);
+						appendstring(cpp, buffer);
+						cpp->locked = 1;
+					}
+			}
+			return;
+		}
+		if (!cp->operator)
+			appendstring(cp, "You must be an operator to set up new links\n");
+		else	{
+			if (strcmp(hostname, "-")) {
+				for (pl = 0; pl < NR_PERMLINKS; pl++) {
+					pp = permarray[pl];
+					if (pp && !strcasecmp(pp->name, hostname)) {
+						if (pp->connection->type == CT_HOST)
+							bye_command2(pp->connection, "link killed");
+						permarray[pl] = NULLPERMLINK;
+						free(pp);
+						break;
+					}
+				}
+				p = update_permlinks(hostname, NULLCONNECTION, 0);
+				if (p) {
+					group = atoi(cmd);
+					quality = atoi(getarg(0, 0));
+					sock_name = getarg(0, 0);
+					cmd = getarg(0, 1);
+					strncpy(p->name, hostname, HOSTNAMESIZE);
+					strncpy(p->socket, sock_name, HOSTNAMESIZE);
+					strncpy(p->command, cmd, PCMDSIZE);
+					p->group = group;
+					p->quality = quality;
+					p->permanent = 1;
+					permarray[pl] = p;
+				} else
+					appendstring(cp, "Link table full !\n");
+			} else {
+				hostname = cmd;
+				for (pl = 0; pl < NR_PERMLINKS; pl++) {
+					pp = permarray[pl];
+					if (pp && !strcasecmp(pp->name, hostname)) {
+						if (pp->connection->type == CT_HOST)
+							bye_command2(pp->connection, "link killed");
+						permarray[pl] = NULLPERMLINK;
+						free(pp);
+						break;
+					}
+				}
+			}
+		}
 	}
-      }
-    }
-  } else {
-    appendstring(cp, "Host      State        Quality Software  Since NextTry Tries Queue    RX    TX\n");
-    for (pl = 0; pl < NR_PERMLINKS; pl++) {
-      pp = permarray[pl];
-      if (pp) {
-	sprintf(buffer, "%-9.9s ", pp->name);
-	appendstring(cp, buffer);
-	if (!pp->connection) {
-	  strcpy(tmp, ts(pp->retrytime)),
-#if 0
-	  sprintf(buffer, "Disconnected   ---            %s %s  %5d\n",
-#else
-          sprintf(buffer, "%s   ---            %s %s  %5d\n",
-                  (pp->primary?"Backup link ":"Disconnected"),
-#endif
-		  ts(pp->statetime), tmp, pp->tries);
-	  appendstring(cp, buffer);
-	} else {
-	  if (pp->connection->type == CT_HOST) {
-	    if (pp->txtime || pp->rxtime) {
-	      if (pp->rxtime == -1) {
-		sprintf(tmp2, "  %3s  ", ts3(pp->txtime,tmp3));
-	      } else {
-		sprintf(tmp2, "%3s/%-3s", ts3(pp->txtime,tmp3), ts3(pp->rxtime,tmp4));
-	      }
-	    } else {
-	      strcpy(tmp2, "  ---  ");
-	    }
-	    sprintf(buffer, "Connected    %s %8.8s %s               %5d %4dK %4dK\n",
-		    tmp2, pp->connection->rev, ts(pp->connection->time),
-		    queuelength(pp->connection->obuf), pp->connection->received/1024,
-		    pp->connection->xmitted/1024);
-	    appendstring(cp, buffer);
-	  } else {
-	    strcpy(tmp, ts(pp->retrytime)),
-	    sprintf(buffer, "Connecting     ---            %s %s  %5d\n",
-		    ts(pp->statetime), tmp, pp->tries);
-	    appendstring(cp, buffer);
-	  }
-	}
-      }
-    }
-  }
-  if (cp->type == CT_USER) {
-    appendprompt(cp, 1);
-  }
+	if (cp->type == CT_USER)
+		appendprompt(cp, 1);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -985,6 +893,7 @@ struct connection *cp;
   register struct channel *ch;
   int invisible;
   int secret;
+  int special;
   int showit;
   int isonchan;
   struct connection *p;
@@ -997,6 +906,7 @@ struct connection *cp;
     flags[0] = '\0';
     isonchan = 0;
     secret = 0;
+    special = 0;
     invisible = 0;
     for (cl = cp->chan_list; cl; cl = cl->next) {
       if (cl->channel == ch->chan) {
@@ -1005,7 +915,7 @@ struct connection *cp;
     }
     if (ch->flags & M_CHAN_S) {
       strcat(flags, "S");
-      invisible++;
+      special++;
       secret++;
     }
     if (ch->flags & M_CHAN_P) {
@@ -1017,6 +927,7 @@ struct connection *cp;
     if (ch->flags & M_CHAN_I) {
       strcat(flags, "I");
       invisible++;
+      special++;
     }
     if (ch->flags & M_CHAN_M) {
       strcat(flags, "M");
@@ -1025,7 +936,7 @@ struct connection *cp;
       strcat(flags, "L");
     }
     showit = 0;
-    if ((ch->chan == cp->channel) || isonchan || cp->operator || !invisible) {
+    if ((ch->chan == cp->channel) || isonchan || cp->operator || !special) {
       if (!ch->flags && (ch->topic[0] == '\0')) {
 	sprintf(buffer, "%7d", ch->chan);
       } else {
@@ -1033,7 +944,7 @@ struct connection *cp;
       }
       showit++;
     } else {
-      if (secret) {
+      if (secret && !invisible) {
 	sprintf(buffer, "------- %-6.6s %s\n       ", flags, ch->topic);
         showit++;
       }
@@ -1206,6 +1117,7 @@ struct connection *cp;
 
   channel = atoi(getarg(0, 0));
   arg = getarg(0, 1);
+  logit (LEV_CMDS, "Mode command on channel %d: %s", channel, arg);
   for (cl = cp->chan_list; cl; cl = cl->next) {
     if ((cl->channel == channel) && (cl->channelop)) {
       op++;
@@ -1376,6 +1288,37 @@ struct connection *cp;
 
 /*---------------------------------------------------------------------------*/
 
+void fail_access (cp)
+struct connection *cp;
+{
+char buffer[2048];
+FILE *fd;
+
+#if defined(__OS2__)
+	(void) send(cp->fd, "\n*** Sorry, access restricted!\n", 31, 0);
+#else
+	(void) write(cp->fd, "\n*** Sorry, access restricted!\n", 31);
+#endif
+	if (!access(restrictfile, R_OK)) {
+		fd = fopen(restrictfile, "r");
+		if (fd != (FILE *)0)	{
+			buffer[0] = '*';
+			buffer[1] = ' ';
+			while (!feof(fd)) {
+				fgets(buffer + 2, 2045, fd);
+				if (!feof(fd))
+#if defined(__OS2__)
+					(void) send(cp->fd, buffer, strlen(buffer), 0);
+#else
+					(void) write(cp->fd, buffer, strlen(buffer));
+#endif
+			}
+			fclose(fd);
+		}
+	}
+}
+/*---------------------------------------------------------------------------*/
+
 
 void name_command(cp)
 struct connection *cp;
@@ -1400,13 +1343,36 @@ struct connection *cp;
     appendprompt(cp, 0);
     return;
   }
+
+  /* noaccess - check for specificly denied access */
+  fd = fopen(noaccessfile, "r");
+  unf = 0;
+  if (fd != (FILE *)0)	{
+	while (!feof(fd))	{
+		fgets(buffer, 2047, fd);
+		rip (buffer);
+		if (!strcasecmp(cp->name, buffer))	{
+			unf = 1;
+			break;
+		}
+	}
+	fclose (fd);
+  }
+  if (unf)	{
+	fail_access (cp);
+	sleep (3);
+	bye_command(cp);
+	return;
+  }
+
+  /* otherwise, if restricted mode or restricted or oberserver command, check */
   if (restrictedmode || oldtype == -1)	{	/* restricted access - check for permitted */
 	fd = fopen(accessfile, "r");
 	unf = 0;
 	if (fd != (FILE *)0)	{
 		while (!feof(fd))	{
 			fgets(buffer, 2047, fd);
-			buffer[strlen(buffer) - 1] = 0;
+			rip (buffer);
 			if (!strcasecmp(cp->name, buffer))	{
 				unf = 1;
 				break;
@@ -1415,28 +1381,7 @@ struct connection *cp;
 		fclose (fd);
 	}
 	if (!unf)	{
-#if defined(__OS2__)
-		(void) send(cp->fd, "\n*** Sorry, access restricted!\n", 31, 0);
-#else
-		(void) write(cp->fd, "\n*** Sorry, access restricted!\n", 31);
-#endif
-		if (!access(restrictfile, R_OK)) {
-			fd = fopen(restrictfile, "r");
-			if (fd != (FILE *)0)	{
-				buffer[0] = '*';
-				buffer[1] = ' ';
-				while (!feof(fd)) {
-					fgets(buffer + 2, 2045, fd);
-					if (!feof(fd))
-#if defined(__OS2__)
-						(void) send(cp->fd, buffer, strlen(buffer), 0);
-#else
-						(void) write(cp->fd, buffer, strlen(buffer));
-#endif
-				}
-				fclose(fd);
-			}
-		}
+		fail_access (cp);
 #if 1
 		if ((oldtype == -1) || (restrictedmode == 1))	{	/* only valid continue */
 #else
@@ -1451,6 +1396,7 @@ struct connection *cp;
 	}
   }
 
+  /* If someone thinks they are going to play games as conversd, rudely awaken them */
   if (!strcmp(cp->name, "conversd")) {
 #if defined(__OS2__)
     (void) send(cp->fd, "You are a cheater - Goodbye !\n", 30, 0);
@@ -1485,6 +1431,15 @@ struct connection *cp;
     newchannel = 0;
   }
   cp->channel = newchannel;
+  logit (LEV_USERS, "New local user %s entering channel %d", cp->name, cp->channel);
+  cnt = count_user(-1);
+  sprintf (buffer, "*** There %s %d user%s online\n", (!cnt) ? "is" : "are", cnt + 1, (cnt) ? "s" : "");
+  appendstring(cp, buffer);
+  cnt = count_topics();
+  if (cnt)	{
+	sprintf (buffer, "*** There %s %d topic%s available\n", (cnt == 1) ? "is" : "are", cnt, (cnt != 1) ? "s" : "");
+	appendstring(cp, buffer);
+  }
   for (ch = channels; ch; ch = ch->next) {
     if (ch->chan == cp->channel) break;
   }
@@ -1527,6 +1482,7 @@ struct connection *cp;
   cp->mtime = currtime;
   cp->chan_list = cl;
   strcpy(cp->pers, "@");
+  logit (LEV_CMDS, "Channel %d created by %s@%s", newchannel, cp->name, cp->host);
 
 #if defined(__OS2__)
   if (pEnv = getenv("ETC")) {
@@ -1696,42 +1652,51 @@ struct connection *cp;
   appendprompt(cp, 0);
 }
 
+
 /*---------------------------------------------------------------------------*/
 
 void operator_command(cp)
 struct connection *cp;
 {
-  int number, answer;
+  int number, answer, k;
   char buffer[2048];
 
   answer = atoi(getarg(0, 0));
   if (!answer) {
-    number = currtime % 100000;
-    /* TODO: This is no good number :-) */
-    cp->expected = 0;
-    sprintf(buffer, "(%d) %d>", breakins, number);
-    answer = secretnumber;
-    while (answer) {
-      cp->expected += (number % 10) * (answer % 10);
-      number /= 10;
-      answer /= 10;
+    if (!secretnumber)	{
+	sprintf (buffer, "*** Sorry, operator access is disabled at %s\n", myhostname);
+	breakins++;
+    } else	{
+#if 0
+	    number = currtime % 100000;
+	    /* TODO: This is no good number :-) */
+#else
+	    if (seed == 1L)
+		conv_randomize();
+	    number = 0;
+	    for (k = 0; k < 5; k++)	{
+		number += conv_random (9, 0);
+		if (k != 4)
+			number *= 10;
+	    }
+#endif
+	    cp->expected = 0;
+	    sprintf(buffer, "(%d) %d>", breakins, number);
+	    answer = secretnumber;
+	    while (answer) {
+	      cp->expected += (number % 10) * (answer % 10);
+	      number /= 10;
+	      answer /= 10;
+	    }
     }
   } else {
     if (answer == cp->expected) {
-#ifdef LOGGING
-      openlog(convtype, LOG_PID, LOG_MAIL);
-      syslog(LOG_WARNING, "Operator success by %s", cp->name);
-      closelog();
-#endif
+      logit (LEV_WARNING, "Operator success by %s", cp->name);
       cp->operator = 1;
       send_opermsg(cp->name, myhostname, cp->name, -1);
       sprintf(buffer, "*** (%s) You are now an operator.\n", ts2(currtime));
     } else {
-#ifdef LOGGING
-      openlog(convtype, LOG_PID, LOG_MAIL);
-      syslog(LOG_WARNING, "Operator breakin by %s", cp->name);
-      closelog();
-#endif
+      logit (LEV_WARNING, "Operator breakin by %s", cp->name);
       sprintf(buffer, "*** (%s) operator breakin attempt notified.\n", ts2(currtime));
       breakins++;
     }
@@ -1844,7 +1809,6 @@ struct connection *cp;
 void restart_command(cp)
 struct connection *cp;
 {
-struct connection *p;
 int halting;
 
 
@@ -1858,18 +1822,81 @@ int halting;
 	   commands. we now look to see if we are to halt */
 	halting = (tolower(cp->ibuf[1]) == 'h');
 
-	/* bring down all the links, users and hosts */
-	for (p = connections; p; p = p->next)
-		bye_command2(p, "link shutdown");
-
-	/* now actually do the disconnects */
-	free_closed_connections();
+	mysighup (0);
 
 	if (halting)	{
 		/* yep, halting, so now loop indefinitely */
 		for ( ; ; )
 			;
 	}
+}
+
+/*---------------------------------------------------------------------------*/
+
+void stats_command(cp)
+struct connection *cp;
+{
+char *how, *howmany;
+int mode;
+long count;
+struct stats *ptr;
+int k;
+char buffer[80];
+char *tmfmtstr;
+char strbuf[20];
+int offset;
+char *fmtstr;
+
+	how = getargcs(0, 0);
+	howmany = getarg(0, 0);
+	if (*how == 'd')	{
+		mode = 1;
+		count = daysonline;
+		ptr = daily;
+		tmfmtstr = "%b %d: ";
+		fmtstr = " %s(%9ld/%-9ld)";
+	} else {	/* default to hourly */
+		mode = 0;
+		count = hoursonline;
+		if (hoursonline > 59)
+			count = 59;
+		ptr = hourly;
+		tmfmtstr = "%b %d, %H:00: ";
+		fmtstr = " %s(%7ld/%-7ld)";
+	}
+
+	if (*howmany && (k = atoi (howmany)))	{
+		k--;
+		if (k < count)
+			count = k;
+	}
+
+	offset = (count / 2) + 1;
+	sprintf (buffer, "*** %sly Statistics Profile of last %ld %s%s (rx/tx) at %s:\n",
+		(mode) ? "Dai" : "Hour", count + 1, (mode) ? "day" : "hour", (count) ? "s" : "", myhostname);
+	appendstring (cp, buffer);
+	sprintf (buffer, "*** Online since %s***\n", ctime (&starttime));
+	appendstring (cp, buffer);
+	for (k = count; k >= offset; k--)	{
+		strftime(strbuf, 20, tmfmtstr, localtime(&ptr[k].start));
+		appendstring (cp, "***  ");
+		sprintf (buffer, fmtstr, strbuf, ptr[k].rx, ptr[k].tx);
+		appendstring (cp, buffer);
+		strftime(strbuf, 20, tmfmtstr, localtime(&ptr[k - offset].start));
+		appendstring (cp, "       ");
+		sprintf (buffer, fmtstr, strbuf, ptr[k - offset].rx, ptr[k - offset].tx);
+		appendstring (cp, buffer);
+		appendstring (cp, "\n");
+	}
+	if (!(count % 2))	{	/* one remaining listing */
+		strftime(strbuf, 20, tmfmtstr, localtime(&ptr[k].start));
+		appendstring (cp, "***  ");
+		sprintf (buffer, fmtstr, strbuf, ptr[k].rx, ptr[k].tx);
+		appendstring (cp, buffer);
+		appendstring (cp, "\n");
+	}
+	appendstring(cp, "***\n");
+	appendprompt(cp, 0);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1882,7 +1909,7 @@ char buffer[256];
 
 	host = getargcs(0, 0);
 	if (!*host || !strcasecmp (host, myhostname) || !strcasecmp(host, "all"))	{
-		sprintf(buffer, "*** System Information for: %s - email to %s\n*** ", myhostname, (myemailaddr) ? myemailaddr : "*** unknown ***");
+		sprintf(buffer, "*** System Information for: %s - email to %s\n*** %s: ", myhostname, (myemailaddr) ? myemailaddr : "*** unknown ***", myhostname);
 		appendstring(cp, buffer);
 		appendstring(cp, (mysysinfo) ? mysysinfo : "No additional information available");
 		appendstring(cp, "\n");
@@ -2053,7 +2080,7 @@ struct connection *cp;
   char buffer[2048];
   char tmp[20];
   int flags;
-  int thischan = 0;
+  int thischan = -1;
   int full = 0;
   int quick = 1;
   int aways = 0;
@@ -2061,6 +2088,7 @@ struct connection *cp;
   char *athost = (char *)0;
   char channelstr[16];
   char *options;
+  char *cptr;
   struct connection *p;
   struct channel *ch;
   struct clist *cl;
@@ -2075,7 +2103,10 @@ struct connection *cp;
   switch (*options) {
   case '*':
     quick = 0;
-    thischan = 1;
+    thischan = cp->channel;
+    cptr = getarg (0, 0);
+    if (*cptr)
+	thischan = atoi(cptr);
     break;
   case 'a':
     quick = 0;
@@ -2137,7 +2168,7 @@ struct connection *cp;
 		return;
 	}
   appendstring(cp, "User      Host       Via      Channel  ");
-  if (thischan) {
+  if (thischan != -1) {
     if (full) {
       appendstring(cp, " Idle Queue RX      TX\n");
     } else {
@@ -2174,7 +2205,7 @@ struct connection *cp;
 	  break;
 	}
       }
-      if (thischan && (cp->channel != ch->chan)) showit = 0;
+      if (thischan != -1 && (thischan != ch->chan)) showit = 0;
       if (athost && showit && strncasecmp (athost, p->host, strlen(athost)))
 		showit = 0;
       if (showit) {
@@ -2186,13 +2217,13 @@ struct connection *cp;
 	  }
 	  if (p->type == CT_USER) {
 	    sprintf(buffer, full ?
-		    "%-8.8s%c %-10.10s %-10.10s %5s %6s %5d %7d %7d" :
+		    "%-8.8s%c %-10.10s %-10.10s %5s %6s %5d %7ld %7ld" :
 		    "%-8.8s%c %-10.10s %-10.10s %5s %6s",
 		    p->name, p->observer ? 'O' : p->operator ? '!' : opstat ? '@' : ' ', p->host,
 		    p->via ? p->via->name : "", channelstr,
-		    thischan ? ts3(currtime - p->mtime, tmp) : ts(p->time),
+		    (thischan != -1) ? ts3(currtime - p->mtime, tmp) : ts(p->time),
 		    queuelength(p->obuf), p->received, p->xmitted);
-	    if (strcmp(p->name, p->nickname))
+	    if (strcasecmp(p->name, p->nickname))
 	      if (full) {
 		strcat(buffer, "\n          Nickname: ");
 		strcat(buffer, p->nickname);
@@ -2286,7 +2317,6 @@ char channelstr[32];
 struct connection *p;
 struct channel *ch;
 struct clist *cl;
-int showit;
 char *name;
 int found = 0;
 
@@ -2296,51 +2326,50 @@ int found = 0;
 		appendprompt(cp, 1);
 		return;
 	}
-	for (ch = channels; ch; ch = ch->next)	{
-		flags = ch->flags;
-		for (p = connections; p; p = p->next)	{
-			showit = 0;
-			if (p->channel == ch->chan)
-				showit = 1;
-			for (cl = p->chan_list; cl; cl = cl->next)
-				if (ch->chan == cl->channel)	{
-					showit = 1;
-					break;
+	for (p = connections; p; p = p->next)	{
+		if ((p->type == CT_USER) &&(!strcasecmp(p->name, name) || !strcasecmp(p->nickname, name))) {
+			appendstring(cp,"User            Host            Via              Login Queue Receivd Xmitted\n");
+			sprintf(buffer, "%-15.15s %-15.15s %-15.15s %6s %5d %7ld %7ld\n",
+				p->name, p->host,
+				p->via ? p->via->name : "", ts(p->time),
+				queuelength(p->obuf), p->received, p->xmitted);
+			if (strcasecmp(p->name, p->nickname))
+				sprintf(&buffer[strlen(buffer)], "\n      Nickname: %s", p->nickname);
+			if ((*p->pers && strcmp(p->pers, "@"))||aways)
+				sprintf(&buffer[strlen(buffer)], "\n      Personal: %s", p->pers);
+			if (*p->away)
+				sprintf(&buffer[strlen(buffer)], "\n          Away: %s (since %s)", p->away, ts2(p->atime));
+			else if (p->mtime)
+				sprintf(&buffer[strlen(buffer)], "\n  Last Message: %s", ts2(p->mtime));
+			for (cl = p->chan_list; cl; cl = cl->next)	{
+				flags = 0;
+				for (ch = channels; ch; ch = ch->next) {
+					if (ch->chan == cl->channel)	{
+						flags = ch->flags;
+						break;
+					}
 				}
-			if (showit)	{
-				if (!(flags & M_CHAN_I) || (cp->operator) || (ch->chan == cl->channel))	{
-					if (!(flags & M_CHAN_S) || (cp->operator) || (ch->chan == cl->channel))
-						sprintf(channelstr, "%-7d", ch->chan);
-					else
-						strcpy(channelstr, "secret ");
-				}
-				if ((p->type == CT_USER) &&(!strcasecmp(p->name, name) || !strcasecmp(p->nickname, name))) {
-					if (!found)	{
-						found = 1;
-						appendstring(cp,"User            Host            Via              Login Queue Receivd Xmitted\n");
-						sprintf(buffer, "%-15.15s %-15.15s %-15.15s %6s %5d %7d %7d\n",
-							p->name, p->host,
-							p->via ? p->via->name : "", ts(p->time),
-							queuelength(p->obuf), p->received, p->xmitted);
-						if (strcmp(p->name, p->nickname))
-							sprintf(&buffer[strlen(buffer)], "\n      Nickname: %s", p->nickname);
-						if ((*p->pers && strcmp(p->pers, "@"))||aways)
-							sprintf(&buffer[strlen(buffer)], "\n      Personal: %s", p->pers);
-						if (*p->away)
-							sprintf(&buffer[strlen(buffer)], "\n          Away: %s (since %s)", p->away, ts2(p->atime));
-						else if (p->mtime)
-							sprintf(&buffer[strlen(buffer)], "\n  Last Message: %s", ts2(p->mtime));
-						sprintf(&buffer[strlen(buffer)], "\n    Channel(s): %s", channelstr);
-					} else
-
-						sprintf (buffer, "\n                %s", channelstr);
-					if (*ch->topic && strcmp(ch->topic, "@"))
-						sprintf(&buffer[strlen(buffer)], " - %.53s", ch->topic);
-					appendstring(cp, buffer);
-				}
-			} /* showit */
-		} /* for connections */
-	} /* for channels */
+				if (!cp->operator && (flags & M_CHAN_I))
+					continue;
+				if ((cp->operator) || !(flags & M_CHAN_S))
+					sprintf(channelstr, "%-7d", ch->chan);
+				else
+					strcpy(channelstr, "secret ");
+				if (!found)	{
+					sprintf(&buffer[strlen(buffer)], "\n    Channel(s): %s", channelstr);
+					found = 1;
+				} else
+					sprintf (buffer, "\n                %s", channelstr);
+				if (*ch->topic && strcmp(ch->topic, "@"))
+					sprintf(&buffer[strlen(buffer)], " - %.53s", ch->topic);
+			}
+			if (!p->chan_list)
+				sprintf(&buffer[strlen(buffer)], "\n    Channel(s): %-7d", p->channel);
+			appendstring(cp, buffer);
+			found = 1;
+			break;
+		} /* showit */
+	} /* for connections */
 	if (found)
 		appendstring(cp, "\n");
 	else
